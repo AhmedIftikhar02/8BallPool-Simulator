@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { floorTexture } from './textures.js';
+import { floorTexture, wallTexture } from './textures.js';
 
 export const QUALITY = {
   low: { pixelRatio: 1, shadows: false, shadowSize: 512, antialias: false },
@@ -53,8 +53,9 @@ export class SceneView {
     this.scene.add(floor);
 
     // Walls with low wainscot panels
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x1f2624, roughness: 0.95, envMapIntensity: 0.12 });
-    const panelMat = new THREE.MeshStandardMaterial({ color: 0x1d130d, roughness: 0.6, envMapIntensity: 0.15 });
+    const wallTex = wallTexture();
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x1f2624, map: wallTex, emissive: 0xffffff, emissiveMap: wallTex, emissiveIntensity: 0.9, roughness: 0.95, envMapIntensity: 0.05, fog: false });
+    const panelMat = new THREE.MeshStandardMaterial({ color: 0x2a1a10, emissive: 0x120a05, roughness: 0.6, envMapIntensity: 0.15, fog: false });
     const roomW = 9;
     const roomD = 7;
     const h = 3.2;
@@ -146,6 +147,28 @@ export class SceneView {
       if (o.material) o.material.needsUpdate = true;
     });
     this.resize();
+  }
+
+  /**
+   * Step quality down one notch to hold the frame rate: first resolution,
+   * then shadows. Returns false when there is nothing left to lower.
+   */
+  degrade() {
+    const pr = this.renderer.getPixelRatio();
+    if (pr > 1.01) {
+      this.renderer.setPixelRatio(Math.max(1, pr - 0.25));
+      this.resize();
+      return `resolution ${Math.max(1, pr - 0.25).toFixed(2)}×`;
+    }
+    if (this.renderer.shadowMap.enabled) {
+      this.renderer.shadowMap.enabled = false;
+      this.spots.forEach((s) => (s.castShadow = false));
+      this.scene.traverse((o) => {
+        if (o.material) o.material.needsUpdate = true;
+      });
+      return 'shadows off';
+    }
+    return false;
   }
 
   resize() {

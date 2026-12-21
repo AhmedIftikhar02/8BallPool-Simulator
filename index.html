@@ -206,6 +206,16 @@
   .small-btn.gold { background: var(--gold-soft); border-color: var(--gold); }
   .small-btn.armed { border-color: var(--danger); color: #f2a497; }
 
+  .calib { display: grid; gap: 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .calib-h { margin: 0; font: 600 16px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; color: var(--gold); }
+  .calib-card { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.02); }
+  .calib-card b { font-weight: 600; }
+  .calib-card ol { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12px; display: grid; gap: 3px; }
+  .calib-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .calib-inputs input { width: 100%; box-sizing: border-box; }
+  .calib-actions { display: flex; gap: 8px; }
+  .calib-out { margin: 0; font-size: 13px; min-height: 1em; }
+
   .eyebrow { margin: 0 0 6px; font: 600 12px/1 var(--display); letter-spacing: .2em; text-transform: uppercase; color: var(--gold); }
   .big-name { margin: 0 0 10px; font: 700 clamp(30px, 6vw, 42px)/1.05 var(--display); letter-spacing: .05em; text-transform: uppercase; text-wrap: balance; }
   .dc-title { margin: 0 0 10px; font: 700 24px/1.1 var(--display); letter-spacing: .06em; text-transform: uppercase; }
@@ -215,6 +225,18 @@
   .field { display: grid; gap: 6px; font-size: 12px; color: var(--muted); }
   .field input { background: #121815; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; font: 500 16px/1 var(--body); -webkit-user-select: text; user-select: text; }
   .field input:focus { border-color: var(--gold); outline: none; }
+
+  .loading { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: var(--ink); z-index: 5; color: var(--muted); }
+  .loading p { margin: 0; font: 600 14px/1.4 var(--display); letter-spacing: .14em; text-transform: uppercase; text-align: center; max-width: 320px; }
+  .loading-ball { width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #4a4a4a, #0c0c0c 60%); display: grid; place-items: center; animation: roll 1.4s linear infinite; }
+  .loading-ball span { width: 20px; height: 20px; border-radius: 50%; background: #f4f1e6; color: #111; font: 700 12px/20px var(--display); text-align: center; }
+  @keyframes roll { to { transform: rotate(360deg); } }
+  .guide-card { width: min(500px, 100%); }
+  .guide { display: grid; grid-template-columns: max-content 1fr; gap: 10px 16px; margin: 0 0 14px; }
+  .guide dt { font: 600 13px/1.3 var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--gold); }
+  .guide dd { margin: 0; font-size: 13px; }
+  .guide kbd { font: 600 11px/1 ui-monospace, monospace; padding: 2px 5px; border: 1px solid var(--line); border-radius: 4px; background: rgba(255,255,255,.05); }
+  @media (max-width: 480px) { .guide { grid-template-columns: 1fr; gap: 2px 0; } .guide dd { margin-bottom: 8px; } }
 
   .rotate { position: absolute; inset: 0; display: none; place-items: center; text-align: center; background: var(--ink); padding: 24px; }
   .rotate svg { width: 64px; height: 64px; stroke: var(--gold); fill: none; stroke-width: 1.5; margin-bottom: 14px; }
@@ -249,6 +271,11 @@
 
 <div id="app">
   <div id="stage" aria-label="Pool table"></div>
+
+  <div class="loading" id="loading" role="status">
+    <div class="loading-ball" aria-hidden="true"><span>8</span></div>
+    <p id="loading-text">Setting up the table…</p>
+  </div>
 
   <div class="hud" id="hud" hidden>
     <div class="top-left">
@@ -392,6 +419,18 @@
     </div>
   </div>
 
+  <!-- Controls guide -->
+  <div class="overlay" id="guide" hidden>
+    <div class="card guide-card">
+      <div class="panel-head"><h2>How to play</h2>
+        <button class="icon-btn" id="guide-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <dl class="guide" id="guide-list"></dl>
+      <p class="note">Only one aiming line is shown: it stops where the cue ball would first touch a ball or cushion. Where the balls go after that is up to you.</p>
+      <div class="settings-foot"><button class="btn primary" id="guide-ok" style="justify-content:center">Got it</button></div>
+    </div>
+  </div>
+
   <!-- Pause -->
   <div class="overlay" id="pause" hidden>
     <div class="card">
@@ -399,6 +438,7 @@
       <div class="stack">
         <button class="btn primary" id="pause-resume">Resume</button>
         <button class="btn" id="pause-settings">Settings</button>
+        <button class="btn" id="pause-guide">Controls</button>
         <button class="btn ghost" id="pause-menu">Main menu</button>
       </div>
     </div>
@@ -455,3 +495,11 @@
 } }
 </script>
 <script type="module" src="js/main.js"></script>
+<script>
+  // If the 3D engine cannot be fetched, say so instead of spinning forever.
+  setTimeout(function () {
+    if (window.__booted) return;
+    var t = document.getElementById('loading-text');
+    if (t) t.textContent = 'The 3D engine did not load. Check your internet connection and reload the page.';
+  }, 20000);
+</script>

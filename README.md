@@ -37,6 +37,20 @@ Physics validation checks: open `tests.html`.
 
 All parameters are documented starting estimates in `js/physics/constants.js` and can be calibrated in Settings → Physics.
 
+## Modes
+
+- **Play Game** — local two-player 8-ball (WPA rules): only the 8-ball is called, ball in hand anywhere after a foul, full break rules, turn handover screen.
+- **Practice Mode** — free table, repeat last shot, move/arrange balls, 23 drills (straight, cut, bank, follow, draw, stun, side spin, positioning, speed) with per-drill stats, and saved table setups. Drill target rings are placed by simulating a reference shot, so each one is reachable.
+
+## Calibrating to your table
+
+Settings → Physics has two guided tests that need only a stopwatch and a tape measure:
+
+1. **Roll test** — roll the ball by hand, time it until it stops and measure the distance → rolling resistance (`μr = 2d / g t²`).
+2. **Cushion test** — roll it the length of the table from the head cushion; time it to the foot cushion and measure how far it comes back → cushion restitution (fitted by simulation).
+
+`tests.html` includes round-trip checks proving both fitters recover known values.
+
 ## Controls
 
 - **Mouse:** drag the table to aim, scroll to zoom, double-click a spot to aim at it, drag the power bar down and release to shoot.

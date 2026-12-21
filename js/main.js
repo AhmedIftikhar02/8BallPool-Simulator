@@ -50,6 +50,7 @@ function start(saved = {}) {
       hud.showHud(true);
       game.startPractice();
       rig.setMode(game.overview ? 'overview' : 'aim');
+      hud.maybeShowGuide();
     },
     onStartMatch: (names) => {
       sound.unlock();
@@ -57,6 +58,7 @@ function start(saved = {}) {
       hud.showHud(true);
       game.startMatch(names);
       rig.setMode(game.overview ? 'overview' : 'aim');
+      hud.maybeShowGuide();
     },
     onMainMenu: () => {
       pause(false);
@@ -71,6 +73,7 @@ function start(saved = {}) {
       game.phase = 'menu';
     },
     getSettings: () => settings,
+    getGeometry: () => game.geom,
     onSettingsChange: (patch) => {
       Object.assign(settings, patch);
       saveSettings(settings);
@@ -155,13 +158,15 @@ function start(saved = {}) {
     const k = e.key;
     if (k === 'Escape') {
       const paused = !document.getElementById('pause').hidden;
-      if (!document.getElementById('drills').hidden) document.getElementById('drills').hidden = true;
+      if (!document.getElementById('guide').hidden) document.getElementById('guide').hidden = true;
+      else if (!document.getElementById('drills').hidden) document.getElementById('drills').hidden = true;
       else if (!document.getElementById('settings').hidden) hud.closeSettings();
       else if (!document.getElementById('spin-editor').hidden) document.getElementById('spin-editor').hidden = true;
       else pause(!paused);
       return true;
     }
-    if (!document.getElementById('pause').hidden || !document.getElementById('drills').hidden || game.blocked) return false;
+    if (k === '?') return hud.showGuide(), true;
+    if (!document.getElementById('pause').hidden || !document.getElementById('drills').hidden || !document.getElementById('guide').hidden || game.blocked) return false;
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
       const step = e.shiftKey ? 0.02 : 0.2;
       game.heading += (k === 'ArrowLeft' ? 1 : -1) * step * (Math.PI / 180);
@@ -222,17 +227,45 @@ function start(saved = {}) {
   let last = performance.now();
   let fpsT = 0;
   let frames = 0;
+  // Frame-rate watch for automatic quality: 3 s windows, ignoring stalls
+  // such as a backgrounded tab.
+  let perfT = 0;
+  let perfFrames = 0;
+  let perfGrace = 4; // seconds to settle after load before judging
+  function watchPerformance(rawDt) {
+    if (!settings.autoQuality || rawDt > 0.25 || document.hidden) return;
+    if (perfGrace > 0) {
+      perfGrace -= rawDt;
+      return;
+    }
+    perfT += rawDt;
+    perfFrames++;
+    if (perfT < 3) return;
+    const fps = perfFrames / perfT;
+    perfT = 0;
+    perfFrames = 0;
+    if (fps < 45) {
+      const what = view.degrade();
+      if (what) {
+        perfGrace = 2;
+        console.info(`Auto quality: ${Math.round(fps)} fps → ${what}`);
+      }
+    }
+  }
+
   function frame(now) {
-    const dt = Math.min(0.1, (now - last) / 1000);
+    const rawDt = (now - last) / 1000;
+    const dt = Math.min(0.1, rawDt);
     last = now;
     if (!paused) game.update(dt);
     else game.rig.update(dt, game.cueBall || { x: 0, y: 0 }, game.heading, view.camera.aspect);
     view.render();
+    watchPerformance(rawDt);
     if (settings.showFps) {
       frames++;
       fpsT += dt;
       if (fpsT >= 0.5) {
-        hud.setFps(`${Math.round(frames / fpsT)} fps`);
+        hud.setFps(`${Math.round(frames / fpsT)} fps · ${view.renderer.getPixelRatio().toFixed(2)}×`);
         frames = 0;
         fpsT = 0;
       }
@@ -241,6 +274,9 @@ function start(saved = {}) {
   }
   requestAnimationFrame(frame);
   window.__game = game;
+  window.__booted = true;
+  const loading = document.getElementById('loading');
+  if (loading) loading.hidden = true;
 }
 
 if (window.claude?.hot?.ready) window.claude.hot.ready(start);

@@ -151,6 +151,44 @@ export function woodTexture(base = '#3b2215', seed = 5, w = 1024, h = 256) {
   return tex;
 }
 
+/**
+ * Lounge wall: dark panelled surface with warm pools of light from two
+ * sconces. Used as an emissive map so it reads without extra scene lights.
+ */
+export function wallTexture() {
+  const w = 1024;
+  const h = 512;
+  const c = canvas(w, h);
+  const g = c.getContext('2d');
+  const base = g.createLinearGradient(0, 0, 0, h);
+  base.addColorStop(0, '#0e1110');
+  base.addColorStop(0.55, '#2a2f2c');
+  base.addColorStop(1, '#1a1e1c');
+  g.fillStyle = base;
+  g.fillRect(0, 0, w, h);
+  // vertical panel seams
+  for (let x = 0; x < w; x += w / 8) {
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(x, 0, 2, h);
+    g.fillStyle = 'rgba(255,255,255,0.025)';
+    g.fillRect(x + 2, 0, 1, h);
+  }
+  // sconce glow (sconces at 20 % and 80 % of the width, ~59 % up the wall)
+  for (const u of [0.2, 0.8]) {
+    const gx = u * w;
+    const gy = h * (1 - 0.59);
+    const glow = g.createRadialGradient(gx, gy, 4, gx, gy, h * 0.8);
+    glow.addColorStop(0, 'rgba(255,196,120,0.7)');
+    glow.addColorStop(0.3, 'rgba(190,120,60,0.28)');
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = glow;
+    g.fillRect(0, 0, w, h);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /** Dark plank floor. */
 export function floorTexture() {
   const w = 1024;

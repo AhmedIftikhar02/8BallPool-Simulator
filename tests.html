@@ -30,10 +30,12 @@
   import { runAll } from './js/tests/physics-tests.js';
   import { runRules } from './js/tests/rules-tests.js';
   import { runDrills } from './js/tests/drill-tests.js';
+  import { runCalibration } from './js/tests/calibration-tests.js';
   const results = [
     ...runAll(),
     ...runRules().map((r) => ({ ...r, name: `Rules · ${r.name}` })),
     ...runDrills().map((r) => ({ ...r, name: `Drill · ${r.name}` })),
+    ...runCalibration().map((r) => ({ ...r, name: `Calibration · ${r.name}` })),
   ];
   window.__testResults = results;
   const list = document.getElementById('list');

@@ -4,6 +4,7 @@ const KEY = 'pool-sim-settings-v1';
 
 export const DEFAULT_SETTINGS = {
   quality: 'high',
+  autoQuality: true, // lower resolution, then shadows, if the frame rate drops
   sfxVolume: 0.8,
   musicVolume: 0,
   aimSensitivity: 1, // multiplier for drag aiming

@@ -1,6 +1,7 @@
 import { PARAM_META, DEFAULT_PARAMS } from '../physics/constants.js';
 import { DRILLS, drillKey } from '../game/drills.js';
 import { getStats, resetStats, getSetups, deleteSetup } from '../game/practice-store.js';
+import { fitRollingResistance, fitCushionRestitution } from '../game/calibration.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -264,6 +265,9 @@ export class Hud {
     on('btn-camera', () => this.cb.onToggleCamera());
     on('menu-practice', () => this.cb.onStartPractice());
     on('btn-drills', () => this.openDrills());
+    on('pause-guide', () => this.showGuide());
+    on('guide-close', () => ($('guide').hidden = true));
+    on('guide-ok', () => ($('guide').hidden = true));
     on('drills-close', () => ($('drills').hidden = true));
     on('db-reset', () => this.cb.onDrillReset());
     on('db-next', () => this.cb.onDrillNext());
@@ -331,6 +335,53 @@ export class Hud {
     el.classList.add('show');
     clearTimeout(this._toastT);
     this._toastT = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  // ---------------------------------------------------------------- guide
+  /** Controls guide, written for the input the player is actually using. */
+  showGuide() {
+    const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const rows = touch
+      ? [
+          ['Aim', 'Drag on the table. Double-tap a spot to aim straight at it.'],
+          ['Fine aim', 'Drag the ridged wheel at the bottom.'],
+          ['Shoot', 'Pull the power bar down to draw the cue back, release to strike. Slide sideways off the bar to cancel.'],
+          ['Spin', 'Tap the cue ball at the bottom corner to set the tip position and cue elevation.'],
+          ['Camera', 'Pinch to zoom. The screen button at the top switches to the table view.'],
+          ['Practice', 'Target button: drills and saved setups. Hand: arrange balls. Arrow: repeat the last shot.'],
+        ]
+      : [
+          ['Aim', 'Drag on the table, or <kbd>←</kbd> <kbd>→</kbd> (hold <kbd>Shift</kbd> for fine steps). Double-click a spot to aim at it.'],
+          ['Fine aim', 'Drag the ridged wheel at the bottom.'],
+          ['Shoot', 'Drag the power bar down and release, or set power with <kbd>W</kbd> <kbd>S</kbd> and press <kbd>Space</kbd>.'],
+          ['Spin', 'Click the cue ball at the bottom left to set the tip position and cue elevation.'],
+          ['Camera', 'Scroll or <kbd>↑</kbd> <kbd>↓</kbd> to zoom. <kbd>C</kbd> switches to the table view.'],
+          ['Practice', '<kbd>R</kbd> reset · <kbd>U</kbd> repeat shot · <kbd>B</kbd> move cue ball · <kbd>E</kbd> arrange balls · <kbd>N</kbd> next drill · <kbd>?</kbd> this guide'],
+        ];
+    const dl = $('guide-list');
+    dl.innerHTML = '';
+    for (const [k, v] of rows) {
+      dl.append(el('dt', '', k));
+      const dd = el('dd');
+      dd.innerHTML = v; // static, trusted strings above
+      dl.append(dd);
+    }
+    $('guide').hidden = false;
+    try {
+      localStorage.setItem('pool-sim-guide-seen', '1');
+    } catch {
+      /* ignore */
+    }
+  }
+
+  maybeShowGuide() {
+    let seen = false;
+    try {
+      seen = localStorage.getItem('pool-sim-guide-seen') === '1';
+    } catch {
+      seen = false;
+    }
+    if (!seen) this.showGuide();
   }
 
   // --------------------------------------------------------------- drills
@@ -589,6 +640,10 @@ export class Hud {
         ['high', 'High'],
       ]);
       body.append(el('p', 'note', 'Low turns off shadows and lowers resolution for older phones.'));
+      seg('Keep the frame rate smooth automatically', 'autoQuality', [
+        [true, 'On'],
+        [false, 'Off'],
+      ]);
       seg('Frame rate counter', 'showFps', [
         [false, 'Off'],
         [true, 'On'],
@@ -626,7 +681,8 @@ export class Hud {
         )
       );
     } else if (tab === 'physics') {
-      body.append(el('p', 'note', 'Starting values come from published billiards research (see the validation page). Adjust them to match a table you play on, for example how far a rolling ball travels or how lively the cushions are.'));
+      body.append(el('p', 'note', 'Starting values come from published billiards research (see the validation page). Calibrate them on the table you play on with the two tests below, or adjust the sliders by hand.'));
+      this.renderCalibration(body, s, set, tab);
       for (const m of PARAM_META) {
         const v = s.physics[m.key];
         const digits = m.step < 0.001 ? 4 : m.step < 0.01 ? 3 : 2;
@@ -643,6 +699,112 @@ export class Hud {
     }
   }
 }
+
+/** Guided calibration against a real table (stopwatch + tape measure). */
+Hud.prototype.renderCalibration = function (body, s, set, tab) {
+  const geom = this.cb.getGeometry();
+  const box = el('div', 'calib');
+  box.append(el('h3', 'calib-h', 'Calibrate from your table'));
+
+  const test = (title, steps, fields, compute) => {
+    const card = el('form', 'calib-card');
+    card.append(el('b', '', title));
+    const ol = el('ol');
+    for (const st of steps) ol.append(el('li', '', st));
+    card.append(ol);
+    const row = el('div', 'calib-inputs');
+    const inputs = fields.map(([id, label, unit, step]) => {
+      const lab = el('label', 'field');
+      lab.append(el('span', '', `${label} (${unit})`));
+      const inp = el('input');
+      inp.type = 'number';
+      inp.inputMode = 'decimal';
+      inp.step = step;
+      inp.min = '0';
+      inp.id = id;
+      lab.append(inp);
+      row.append(lab);
+      return inp;
+    });
+    card.append(row);
+    const out = el('p', 'calib-out');
+    const actions = el('div', 'calib-actions');
+    const calc = el('button', 'small-btn', 'Calculate');
+    calc.type = 'submit';
+    const apply = el('button', 'small-btn gold', 'Apply');
+    apply.type = 'button';
+    apply.hidden = true;
+    actions.append(calc, apply);
+    card.append(actions, out);
+    let pending = null;
+    card.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const vals = inputs.map((i) => parseFloat(i.value));
+      if (vals.some((v) => !(v > 0))) {
+        out.textContent = 'Enter both measurements first.';
+        apply.hidden = true;
+        return;
+      }
+      const r = compute(vals);
+      out.textContent = r.text;
+      pending = r.patch;
+      apply.hidden = !r.patch;
+    });
+    apply.addEventListener('click', () => {
+      if (!pending) return;
+      set({ physics: { ...this.cb.getSettings().physics, ...pending } });
+      this.toast('Calibration applied');
+      this.renderSettings(tab);
+    });
+    box.append(card);
+  };
+
+  test(
+    '1 · Roll test → rolling resistance',
+    [
+      'Roll the cue ball gently by hand (no cue) along the table so it stops before reaching a cushion.',
+      'Time it from release until it stops, and measure how far it travelled.',
+      'Repeat 3 times and enter the averages.',
+    ],
+    [
+      ['cal-roll-d', 'Distance', 'cm', '1'],
+      ['cal-roll-t', 'Time', 's', '0.1'],
+    ],
+    ([dCm, t]) => {
+      const mu = fitRollingResistance(dCm / 100, t, s.physics.gravity);
+      const typical = mu >= 0.004 && mu <= 0.02;
+      return {
+        text: `Rolling resistance ${mu.toFixed(4)} (now ${s.physics.muRoll.toFixed(4)}).${typical ? '' : ' This is outside the usual 0.004–0.02 range — please measure again.'}`,
+        patch: typical ? { muRoll: Math.round(mu * 10000) / 10000 } : null,
+      };
+    }
+  );
+
+  test(
+    '2 · Cushion test → cushion liveliness',
+    [
+      'Do the roll test first. Freeze the cue ball against the head cushion.',
+      'Roll it by hand straight down the table to the foot cushion, gently enough that it comes back less than half the table.',
+      'Time it from release until it hits the foot cushion, then measure from the foot cushion to the near edge of the stopped ball.',
+    ],
+    [
+      ['cal-cush-t', 'Time to cushion', 's', '0.1'],
+      ['cal-cush-d', 'Came back', 'cm', '1'],
+    ],
+    ([t, dCm]) => {
+      const fit = fitCushionRestitution(geom, s.physics, t, dCm / 100);
+      if (!fit) return { text: 'The ball could not reach the cushion that slowly with the current rolling resistance. Check the time, or redo the roll test.', patch: null };
+      const v = `${(fit.arrival * 3.6).toFixed(1)} km/h`;
+      return {
+        text: fit.clamped
+          ? `Arrival speed ${v}. The return distance is outside what any realistic cushion gives — please measure again.`
+          : `Arrival speed ${v}. Cushion restitution ${fit.value.toFixed(3)} (now ${s.physics.cushionRestitution.toFixed(3)}).`,
+        patch: fit.clamped ? null : { cushionRestitution: Math.round(fit.value * 1000) / 1000 },
+      };
+    }
+  );
+  body.append(box);
+};
 
 function el(tag, cls = '', text = '') {
   const e = document.createElement(tag);
