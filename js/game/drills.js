@@ -144,10 +144,10 @@ export const DRILLS = [
   {
     id: 'speed',
     name: 'Speed control',
-    tip: 'Only the cue ball. Judge the speed so it stops in the ring.',
+    tip: 'Only the cue ball. Lag and Centre: send it to the far cushion and back into the ring.',
     variations: [
-      { label: 'Lag', layout: (g) => ({ cue: [g.headString, 0], balls: [] }), zone: (g) => ({ x: -g.halfLength + 0.16, y: 0, r: 0.12 }), cushion: true },
-      { label: 'Centre', layout: (g) => ({ cue: [g.headString, 0], balls: [] }), zone: () => ({ x: 0, y: 0, r: 0.12 }), cushion: true },
+      { label: 'Lag', layout: (g) => ({ cue: [g.headString, 0], balls: [] }), zone: (g) => ({ x: -g.halfLength + 0.16, y: 0, r: 0.12 }), cushion: 'foot' },
+      { label: 'Centre', layout: (g) => ({ cue: [g.headString, 0], balls: [] }), zone: () => ({ x: 0, y: 0, r: 0.12 }), cushion: 'foot' },
       { label: 'Foot spot', layout: (g) => ({ cue: [g.headString, 0], balls: [] }), zone: (g) => ({ x: g.footSpot[0], y: 0, r: 0.1 }), cushion: false },
     ],
   },
@@ -198,7 +198,7 @@ export function prepareVariation(geom, params, drill, vIndex, elevationDeg = 4) 
   const key = `${drillKey(drill.id, vIndex)}|${JSON.stringify(params)}|${elevationDeg}`;
   if (cache.has(key)) return cache.get(key);
   const layout = v.layout(geom);
-  const out = { drill, vIndex, label: v.label, layout, pocket: v.pocket ?? null, zone: null, cushion: !!v.cushion, refHeading: null };
+  const out = { drill, vIndex, label: v.label, layout, pocket: v.pocket ?? null, zone: null, cushion: v.cushion || false, refHeading: null };
   if (v.zone) out.zone = v.zone(geom);
   if (v.ref) {
     const base = Math.atan2(layout.ghost[1] - layout.cue[1], layout.ghost[0] - layout.cue[0]);
@@ -232,13 +232,16 @@ export function judgeDrill(prepared, log, world) {
     zoneOk = d <= prepared.zone.r;
     zoneMiss = d - prepared.zone.r;
   }
-  const cushionOk = !prepared.cushion || log.some((e) => e.type === 'cushion' && e.a === 0);
+  // 'foot': the cue ball must reach the far (foot) cushion, as in a lag.
+  const cushionOk =
+    !prepared.cushion ||
+    log.some((e) => e.type === 'cushion' && e.a === 0 && (prepared.cushion !== 'foot' || e.x > 0));
   const success = !scratch && potOk && !wrongPot && (prepared.zone ? zoneOk : true) && cushionOk;
   let reason = 'Success';
   if (scratch) reason = 'Scratch';
   else if (!potOk) reason = 'Missed the pocket';
   else if (wrongPot) reason = 'Another ball dropped';
-  else if (!cushionOk) reason = 'Cue ball must reach a cushion';
+  else if (!cushionOk) reason = prepared.cushion === 'foot' ? 'Cue ball must reach the far cushion' : 'Cue ball must reach a cushion';
   else if (!zoneOk) reason = `Cue ball ${Math.round(zoneMiss * 100)} cm outside the ring`;
   return { success, reason };
 }

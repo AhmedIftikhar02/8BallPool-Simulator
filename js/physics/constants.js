@@ -45,8 +45,10 @@ export const DEFAULT_PARAMS = Object.freeze({
   // Ball–cloth sliding friction. Alciatore, "Pool and billiards physics
   // principles" (TP 4.x) and pooltool default u_s = 0.2.
   muSlide: 0.2,
-  // Rolling resistance. pooltool default u_r = 0.01 (literature range ~0.005–0.015).
-  muRoll: 0.01,
+  // Rolling resistance (literature range ~0.005–0.015; pooltool uses 0.01).
+  // 0.013 matches an average club cloth; a new fast tournament cloth is lower.
+  // Use Settings → Physics → Roll test to match your own table.
+  muRoll: 0.013,
   // Deceleration of spin about the vertical axis (side spin), rad/s².
   // Derived from pooltool's spinning-friction default (u_sp ≈ 0.444·R): 5·u_sp·g/(2R) ≈ 10.9.
   spinDecel: 10.9,

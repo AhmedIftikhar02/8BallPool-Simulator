@@ -87,6 +87,7 @@ function start(saved = {}) {
   const rig = new CameraRig(view.camera);
   game = new GameController({ view, balls, cue, aimLine, rig, hud, sound, settings });
   view.scene.add(buildTableMesh(game.geom, settings.quality));
+  view.bakeEnvironment(['ball-', 'contact-', 'cue', 'aim-line']);
 
   // Gold ring on the rail marking the pocket called for the 8-ball.
   const marker = new THREE.Mesh(

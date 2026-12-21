@@ -37,6 +37,8 @@
   #app { position: fixed; inset: 0; }
   #stage { position: absolute; inset: 0; }
   #stage canvas { display: block; touch-action: none; }
+  /* lens falloff, like a photo taken under a single lamp */
+  .vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse 75% 70% at 50% 55%, transparent 55%, rgba(0,0,0,.38) 100%); }
   button { font: inherit; color: inherit; }
   :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
@@ -271,6 +273,7 @@
 
 <div id="app">
   <div id="stage" aria-label="Pool table"></div>
+  <div class="vignette" aria-hidden="true"></div>
 
   <div class="loading" id="loading" role="status">
     <div class="loading-ball" aria-hidden="true"><span>8</span></div>

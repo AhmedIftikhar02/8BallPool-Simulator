@@ -160,6 +160,35 @@ export class SceneView {
   }
 
   /**
+   * Replace the generic studio reflections with the lounge itself: render a
+   * cube map from just above the cloth (balls, cue and HUD meshes hidden) so
+   * balls reflect the real lamp, the green bed and the dark room around them.
+   */
+  bakeEnvironment(hideNames = []) {
+    const hidden = [];
+    this.scene.traverse((o) => {
+      if (o.visible && hideNames.some((n) => o.name.startsWith(n))) {
+        o.visible = false;
+        hidden.push(o);
+      }
+    });
+    const fog = this.scene.fog;
+    this.scene.fog = null;
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    // fromScene renders from the origin; lift the room so the probe sits 12 cm above the cloth
+    this.scene.position.y = -0.12;
+    this.scene.updateMatrixWorld(true);
+    const env = pmrem.fromScene(this.scene, 0.015, 0.02, 30).texture;
+    this.scene.position.y = 0;
+    this.scene.updateMatrixWorld(true);
+    pmrem.dispose();
+    this.scene.fog = fog;
+    for (const o of hidden) o.visible = true;
+    if (this.scene.environment) this.scene.environment.dispose();
+    this.scene.environment = env;
+  }
+
+  /**
    * Step quality down one notch to hold the frame rate: first resolution,
    * then shadows. Returns false when there is nothing left to lower.
    */

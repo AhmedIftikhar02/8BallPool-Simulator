@@ -9,8 +9,8 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
  * ball or a cushion). Nothing about what happens after contact is shown.
  *
  * Drawn as a screen-space line (constant pixel width, anti-aliased) with a
- * faint dark edge so it reads on the green cloth at any distance. It is drawn
- * over the cloth without depth testing, so it never flickers into the felt.
+ * faint dark edge so it reads on the green cloth at any distance. It sits
+ * 2.5 mm above the cloth, well clear of depth precision limits.
  */
 export class AimLine {
   constructor(scene) {
@@ -18,7 +18,9 @@ export class AimLine {
     this.group.name = 'aim-line';
     const geo = new LineGeometry();
     geo.setPositions([0, 0, 0, 1, 0, 0]);
-    const common = { transparent: true, depthTest: false, depthWrite: false, worldUnits: false };
+    // Depth-tested so the cue ball hides the start of the line: it emerges
+    // from in front of the ball, as a line on the cloth would.
+    const common = { transparent: true, depthTest: true, depthWrite: false, worldUnits: false };
     this.edgeMat = new LineMaterial({ color: 0x0a1a12, linewidth: 4.5, opacity: 0.4, ...common });
     this.coreMat = new LineMaterial({ color: 0xfffaf0, linewidth: 2, opacity: 0.95, ...common });
     const edge = new Line2(geo, this.edgeMat);
@@ -50,7 +52,7 @@ export class AimLine {
     const end = Math.max(start + 0.001, travel + R);
     const c = Math.cos(heading);
     const s = Math.sin(heading);
-    this.group.position.set(x0 + c * start, 0.002, -(y0 + s * start));
+    this.group.position.set(x0 + c * start, 0.0025, -(y0 + s * start));
     this.group.rotation.set(0, heading, 0);
     this.group.scale.set(end - start, 1, 1);
   }

@@ -29,9 +29,10 @@ function findSuccess(prep) {
     const res = simulateShot(geom, P, layout, { heading: prep.refHeading, elevation: 4 * DEG, ...v.ref });
     return judgeDrill(prep, res.log, res.world).success ? 'reference shot' : null;
   }
-  const target = layout.balls.length ? layout.balls[0] : prep.zone;
+  const target = layout.balls.length ? layout.balls[0] : { x: geom.halfLength, y: layout.cue[1] };
   const base = Math.atan2(target.y - layout.cue[1], target.x - layout.cue[0]);
-  const powers = layout.balls.length ? [0.3, 0.4] : [0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6];
+  // Speed drills: scan power in 1 % steps (the power bar is continuous).
+  const powers = layout.balls.length ? [0.3, 0.4] : Array.from({ length: 56 }, (_, i) => 0.15 + i * 0.01);
   const spread = layout.balls.length ? 80 : 0;
   for (const power of powers) {
     for (let k = -spread; k <= spread; k++) {

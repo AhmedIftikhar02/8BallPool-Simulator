@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clothTexture, woodTexture } from './textures.js';
+import { clothTexture, woodTexture, clothNormalMap, edgeShadowTexture } from './textures.js';
 
 /**
  * 3D model of the table, built from the same geometry the physics uses so
@@ -21,10 +21,26 @@ export function buildTableMesh(geom, quality) {
   // ---- Materials -----------------------------------------------------------
   const clothTex = clothTexture('#0f5233');
   clothTex.repeat.set(5, 5);
-  const cloth = new THREE.MeshStandardMaterial({ color: 0xffffff, map: clothTex, roughness: 0.95, metalness: 0, envMapIntensity: 0.05 });
+  const weave = clothNormalMap();
+  weave.repeat.set(28, 28); // ≈3.5 cm tiles: fine twill visible up close only
+  // Wool cloth: rough base plus a sheen lobe, which gives felt its soft
+  // grazing-angle glow instead of a plastic highlight.
+  const clothProps = {
+    map: clothTex,
+    normalMap: weave,
+    normalScale: new THREE.Vector2(0.35, 0.35),
+    roughness: 0.9,
+    metalness: 0,
+    sheen: 0.35,
+    sheenRoughness: 0.8,
+    sheenColor: new THREE.Color(0x2c7a52),
+    envMapIntensity: 0.06,
+  };
+  const cloth = new THREE.MeshPhysicalMaterial({ color: 0xffffff, ...clothProps });
   const cushionTex = clothTex.clone();
   cushionTex.needsUpdate = true;
-  const cushionMat = new THREE.MeshStandardMaterial({ color: 0xd2dcd6, map: cushionTex, roughness: 0.95, envMapIntensity: 0.05 });
+  const cushionMat = new THREE.MeshPhysicalMaterial({ ...clothProps, map: cushionTex, color: 0xd2dcd6 });
+  const edgeShadow = new THREE.MeshBasicMaterial({ map: edgeShadowTexture(), transparent: true, depthWrite: false });
   const wood = woodTexture('#3a1f12', 5);
   wood.repeat.set(1.6, 6);
   const railMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: wood, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.45, envMapIntensity: 0.3 });
@@ -51,12 +67,17 @@ export function buildTableMesh(geom, quality) {
 
   // ---- Cushions (rubber covered in cloth) -------------------------------------
   for (const c of geom.cushions) {
-    const s = new THREE.Shape(c.polygon.map(([x, y]) => new THREE.Vector2(x, y)));
-    const mesh = extrude(s, 0.036, cushionMat, { bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.0015, bevelSegments: 2 });
-    mesh.position.y = 0;
+    const mesh = new THREE.Mesh(cushionGeometry(c.polygon, t.cushionNoseHeight), cushionMat);
     mesh.castShadow = shadows;
     mesh.receiveShadow = true;
     group.add(mesh);
+  }
+  // Soft occlusion on the cloth along the foot of every cushion and jaw.
+  for (const s of geom.segments) {
+    const strip = edgeStrip(s, 0.045);
+    const m = new THREE.Mesh(strip, edgeShadow);
+    m.renderOrder = 1;
+    group.add(m);
   }
 
   // ---- Wooden rails: outer rounded rectangle minus (cushion area ∪ pockets) ----
@@ -139,6 +160,118 @@ export function buildTableMesh(geom, quality) {
   group.add(spot);
 
   return group;
+}
+
+/**
+ * Sculpted cushion: the K-66 style profile (undercut face, rounded nose at
+ * the contact height, top sloping up to the rail) swept between the cushion
+ * nose and its back edge. polygon = [jawEnd1, nose1, nose2, jawEnd2].
+ * Profile points are (u, h): u = 0 at the nose → 1 at the back, h = height.
+ */
+function cushionGeometry(polygon, noseH) {
+  const [e1, p1, p2, e2] = polygon;
+  const profile = [
+    [0.24, 0],
+    [0.04, noseH - 0.006],
+    [0, noseH - 0.002],
+    [0.015, noseH + 0.0012],
+    [0.08, noseH + 0.0032],
+    [1, 0.044],
+    [1, 0],
+  ];
+  const at = (a, b, u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+  const L = profile.map(([u, h]) => [...at(p1, e1, u), h]);
+  const R = profile.map(([u, h]) => [...at(p2, e2, u), h]);
+  const pos = [];
+  const uv = [];
+  const push = (p) => {
+    pos.push(p[0], p[2], -p[1]);
+    uv.push(p[0], p[1] + p[2]);
+  };
+  const tri = (a, b, c) => {
+    push(a);
+    push(b);
+    push(c);
+  };
+  const n = profile.length;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    tri(L[i], R[i], R[j]);
+    tri(L[i], R[j], L[j]);
+  }
+  // end caps (convex profile → fan from the centroid)
+  for (const side of [L, R]) {
+    const cx = side.reduce((s, p) => s + p[0], 0) / n;
+    const cy = side.reduce((s, p) => s + p[1], 0) / n;
+    const ch = side.reduce((s, p) => s + p[2], 0) / n;
+    const c = [cx, cy, ch];
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      if (side === L) tri(c, side[j], side[i]);
+      else tri(c, side[i], side[j]);
+    }
+  }
+  // Cushions on opposite rails run in opposite directions, which mirrors the
+  // winding. The top face (profile segment 4→5) must face up; if it does
+  // not, flip every triangle so all faces point outward.
+  const ti = 4 * 6 * 3; // first vertex of the top segment's first triangle
+  const ax = pos[ti + 3] - pos[ti];
+  const ay = pos[ti + 4] - pos[ti + 1];
+  const az = pos[ti + 5] - pos[ti + 2];
+  const bx = pos[ti + 6] - pos[ti];
+  const by = pos[ti + 7] - pos[ti + 1];
+  const bz = pos[ti + 8] - pos[ti + 2];
+  const upY = az * bx - ax * bz;
+  void ay;
+  void by;
+  if (upY < 0) {
+    for (let k = 0; k < pos.length; k += 9) {
+      for (let c = 0; c < 3; c++) {
+        const tmp = pos[k + 3 + c];
+        pos[k + 3 + c] = pos[k + 6 + c];
+        pos[k + 6 + c] = tmp;
+      }
+    }
+    for (let k = 0; k < uv.length; k += 6) {
+      for (let c = 0; c < 2; c++) {
+        const tmp = uv[k + 2 + c];
+        uv[k + 2 + c] = uv[k + 4 + c];
+        uv[k + 4 + c] = tmp;
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Shadow strip on the cloth along a cushion segment, fading toward the table. */
+function edgeStrip(s, width) {
+  const back = 0.012; // starts under the undercut of the cushion
+  const ax = s.ax - s.nx * back;
+  const ay = s.ay - s.ny * back;
+  const bx = s.bx - s.nx * back;
+  const by = s.by - s.ny * back;
+  const w = width + back;
+  const pts = [
+    [ax, ay, 0],
+    [bx, by, 0],
+    [bx + s.nx * w, by + s.ny * w, 1],
+    [ax + s.nx * w, ay + s.ny * w, 1],
+  ];
+  const pos = [];
+  const uv = [];
+  for (const k of [0, 1, 2, 0, 2, 3]) {
+    const [x, y, v] = pts[k];
+    pos.push(x, 0.0004, -y);
+    uv.push(0.5, 1 - v);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return g;
 }
 
 function rectShape(hx, hy) {

@@ -121,6 +121,91 @@ export function clothTexture(base = '#1c6b47') {
   return tex;
 }
 
+/**
+ * Normal map of worsted billiard cloth: a fine twill weave plus loose
+ * fibres, converted from a height field. Tiled many times across the bed.
+ */
+export function clothNormalMap(size = 256) {
+  const c = canvas(size, size);
+  const g = c.getContext('2d');
+  const rnd = seeded(77);
+  g.fillStyle = '#808080';
+  g.fillRect(0, 0, size, size);
+  // diagonal twill ridges
+  const pitch = 4;
+  for (let i = -size; i < size * 2; i += pitch) {
+    g.strokeStyle = 'rgba(255,255,255,0.22)';
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.moveTo(i, 0);
+    g.lineTo(i + size, size);
+    g.stroke();
+  }
+  // stray fibres
+  for (let k = 0; k < 900; k++) {
+    const x = rnd() * size;
+    const y = rnd() * size;
+    const a = rnd() * Math.PI * 2;
+    const l = 2 + rnd() * 6;
+    g.strokeStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.25)' : 'rgba(0,0,0,0.25)';
+    g.lineWidth = 0.6;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+    g.stroke();
+  }
+  // height → normals (wrap-around Sobel)
+  const src = g.getImageData(0, 0, size, size).data;
+  const out = g.createImageData(size, size);
+  const h = (x, y) => src[(((y + size) % size) * size + ((x + size) % size)) * 4] / 255;
+  const strength = 2.2;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (h(x + 1, y) - h(x - 1, y)) * strength;
+      const dy = (h(x, y + 1) - h(x, y - 1)) * strength;
+      const nz = 1 / Math.hypot(dx, dy, 1);
+      const i = (y * size + x) * 4;
+      out.data[i] = (-dx * nz * 0.5 + 0.5) * 255;
+      out.data[i + 1] = (dy * nz * 0.5 + 0.5) * 255;
+      out.data[i + 2] = (nz * 0.5 + 0.5) * 255;
+      out.data[i + 3] = 255;
+    }
+  }
+  g.putImageData(out, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/** Soft round shadow used under each ball (contact occlusion). */
+export function contactShadowTexture() {
+  const s = 128;
+  const c = canvas(s, s);
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+  grad.addColorStop(0, 'rgba(0,0,0,0.85)');
+  grad.addColorStop(0.18, 'rgba(0,0,0,0.6)');
+  grad.addColorStop(0.5, 'rgba(0,0,0,0.18)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, s, s);
+  return new THREE.CanvasTexture(c);
+}
+
+/** 1-D falloff (dark → clear) for occlusion strips along the cushion base. */
+export function edgeShadowTexture() {
+  const c = canvas(4, 64);
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 64);
+  grad.addColorStop(0, 'rgba(0,0,0,0.55)');
+  grad.addColorStop(0.35, 'rgba(0,0,0,0.2)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 4, 64);
+  return new THREE.CanvasTexture(c);
+}
+
 /** Walnut-like wood grain. */
 export function woodTexture(base = '#3b2215', seed = 5, w = 1024, h = 256) {
   const c = canvas(w, h);

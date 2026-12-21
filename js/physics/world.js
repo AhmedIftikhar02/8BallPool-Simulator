@@ -537,7 +537,7 @@ export class PhysicsWorld {
     }
     b.state = STATE.SLIDING;
     this.classify(b);
-    this.events.push({ type: 'cushion', time: this.time, a: b.id, speed: -vN, kind: s.kind });
+    this.events.push({ type: 'cushion', time: this.time, a: b.id, speed: -vN, kind: s.kind, x: b.x, y: b.y });
   }
 
   separateOverlaps() {
