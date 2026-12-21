@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { woodTexture } from './textures.js';
+import { woodMaps, linenWrapMaps } from './pbr.js';
 
 const CUE_LENGTH = 1.47; // 58 in
 
@@ -11,24 +11,34 @@ export class CueView {
   constructor(scene) {
     this.group = new THREE.Group();
     this.group.name = 'cue';
-    const maple = woodTexture('#d9b98a', 31, 512, 128);
-    maple.repeat.set(1, 1);
-    const ebony = woodTexture('#1a0f0a', 17, 512, 128);
+    // Grain runs along the cue: rotate the generated maps a quarter turn.
+    const along = (maps, rx, ry) => {
+      for (const t of Object.values(maps)) {
+        t.center.set(0.5, 0.5);
+        t.rotation = Math.PI / 2;
+        t.repeat.set(rx, ry);
+      }
+      return maps;
+    };
+    const maple = along(woodMaps({ size: 512, seed: 61, dark: [196, 160, 112], light: [232, 206, 164] }), 0.6, 1);
+    const ebony = along(woodMaps({ size: 512, seed: 17, dark: [14, 9, 7], light: [46, 28, 18] }), 0.6, 1);
+    const linen = linenWrapMaps({ size: 256 });
+    for (const t of Object.values(linen)) t.repeat.set(1, 4);
 
     const parts = [
       // [from y, to y, r0, r1, material]
       [0, 0.009, 0.0064, 0.0064, new THREE.MeshStandardMaterial({ color: 0x2a5d9e, roughness: 0.95 })], // chalked tip
       [0.009, 0.034, 0.0064, 0.0066, new THREE.MeshPhysicalMaterial({ color: 0xf2eee2, roughness: 0.3, clearcoat: 0.5 })], // ferrule
-      [0.034, 0.74, 0.0066, 0.0102, new THREE.MeshPhysicalMaterial({ map: maple, roughness: 0.35, clearcoat: 0.6 })], // shaft
+      [0.034, 0.74, 0.0066, 0.0102, new THREE.MeshPhysicalMaterial({ ...maple, roughness: 1, clearcoat: 0.7, clearcoatRoughness: 0.15 })], // shaft
       [0.74, 0.76, 0.0102, 0.0108, new THREE.MeshStandardMaterial({ color: 0xc8c8c8, metalness: 0.9, roughness: 0.25 })], // joint
-      [0.76, 1.05, 0.0108, 0.0128, new THREE.MeshPhysicalMaterial({ map: ebony, roughness: 0.3, clearcoat: 0.8 })], // forearm
+      [0.76, 1.05, 0.0108, 0.0128, new THREE.MeshPhysicalMaterial({ ...ebony, roughness: 1, clearcoat: 0.9, clearcoatRoughness: 0.08 })], // forearm
       [1.05, 1.06, 0.0128, 0.0129, new THREE.MeshStandardMaterial({ color: 0xc9a45c, metalness: 0.9, roughness: 0.3 })], // ring
-      [1.06, 1.33, 0.0129, 0.0138, new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.85 })], // wrap
+      [1.06, 1.33, 0.0129, 0.0138, new THREE.MeshStandardMaterial({ ...linen, roughness: 0.9 })], // Irish linen wrap
       [1.33, 1.34, 0.0138, 0.0139, new THREE.MeshStandardMaterial({ color: 0xc9a45c, metalness: 0.9, roughness: 0.3 })],
-      [1.34, CUE_LENGTH, 0.0139, 0.0145, new THREE.MeshPhysicalMaterial({ map: ebony, roughness: 0.3, clearcoat: 0.8 })], // butt
+      [1.34, CUE_LENGTH, 0.0139, 0.0145, new THREE.MeshPhysicalMaterial({ ...ebony, roughness: 1, clearcoat: 0.9, clearcoatRoughness: 0.08 })], // butt
     ];
     for (const [y0, y1, r0, r1, mat] of parts) {
-      const geo = new THREE.CylinderGeometry(r1, r0, y1 - y0, 28, 1, false);
+      const geo = new THREE.CylinderGeometry(r1, r0, y1 - y0, 40, 1, false);
       geo.translate(0, (y0 + y1) / 2, 0);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = true;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { clothTexture, woodTexture, clothNormalMap, edgeShadowTexture } from './textures.js';
+import { clothTexture, clothNormalMap, edgeShadowTexture } from './textures.js';
+import { woodMaps, leatherMaps, brushedMetalMaps } from './pbr.js';
 
 /**
  * 3D model of the table, built from the same geometry the physics uses so
@@ -19,7 +20,7 @@ export function buildTableMesh(geom, quality) {
   const railTop = t.railHeight;
 
   // ---- Materials -----------------------------------------------------------
-  const clothTex = clothTexture('#0f5233');
+  const clothTex = clothTexture('#0e5030');
   clothTex.repeat.set(5, 5);
   const weave = clothNormalMap();
   weave.repeat.set(28, 28); // ≈3.5 cm tiles: fine twill visible up close only
@@ -41,13 +42,25 @@ export function buildTableMesh(geom, quality) {
   cushionTex.needsUpdate = true;
   const cushionMat = new THREE.MeshPhysicalMaterial({ ...clothProps, map: cushionTex, color: 0xd2dcd6 });
   const edgeShadow = new THREE.MeshBasicMaterial({ map: edgeShadowTexture(), transparent: true, depthWrite: false });
-  const wood = woodTexture('#3a1f12', 5);
-  wood.repeat.set(1.6, 6);
-  const railMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: wood, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.45, envMapIntensity: 0.3 });
-  const apronWood = woodTexture('#2c170d', 9);
-  apronWood.repeat.set(1.6, 6);
-  const apronMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: apronWood, roughness: 0.5, clearcoat: 0.3, envMapIntensity: 0.25 });
-  const leather = new THREE.MeshStandardMaterial({ color: 0x15100c, roughness: 0.75, side: THREE.DoubleSide, envMapIntensity: 0.1 });
+  // Lacquered walnut rails: grain, open pores and a clear coat on top.
+  const texSize = quality === 'high' ? 2048 : quality === 'low' ? 512 : 1024;
+  const railWood = woodMaps({ size: texSize, seed: 3 });
+  for (const tx of Object.values(railWood)) tx.repeat.set(0.75, 3);
+  const railMat = new THREE.MeshPhysicalMaterial({
+    ...railWood,
+    normalScale: new THREE.Vector2(0.6, 0.6),
+    roughness: 1,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.1,
+    envMapIntensity: 0.55,
+  });
+  const apronWood = woodMaps({ size: texSize / 2, seed: 9, dark: [34, 17, 9], light: [78, 42, 22] });
+  for (const tx of Object.values(apronWood)) tx.repeat.set(0.75, 3);
+  const apronMat = new THREE.MeshPhysicalMaterial({ ...apronWood, roughness: 1, clearcoat: 0.6, clearcoatRoughness: 0.2, envMapIntensity: 0.4 });
+  const leatherMaps_ = leatherMaps({ size: quality === 'low' ? 256 : 512 });
+  const leather = new THREE.MeshStandardMaterial({ ...leatherMaps_, roughness: 1, side: THREE.DoubleSide, envMapIntensity: 0.25 });
+  const brushed = brushedMetalMaps();
+  const brass = new THREE.MeshStandardMaterial({ color: 0xc19a5b, metalness: 1, roughness: 1, ...brushed, envMapIntensity: 1.1 });
   const pocketDark = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 1, side: THREE.DoubleSide });
   const pearl = new THREE.MeshStandardMaterial({ color: 0xf3ead6, roughness: 0.3, metalness: 0.1, emissive: 0x2a261d, envMapIntensity: 0.6 });
 
@@ -85,8 +98,12 @@ export function buildTableMesh(geom, quality) {
   const outerHX = hx + depth + railW;
   const outerHY = hy + depth + railW;
   const railShape = roundedRectShape(outerHX, outerHY, 0.05);
-  railShape.holes.push(new THREE.Path(innerOutline));
-  const rail = extrude(railShape, railTop + 0.035 - 0.012, railMat, { bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.005, bevelSegments: 3, curveSegments: 12 });
+  // The bevel grows the shape by bevelSize, which also shrinks the pocket
+  // openings; cut the rail's openings that much larger so the leather shows.
+  const railOutline = unionOutline(hx + depth, hy + depth, geom.pockets.map((p) => ({ ...p, radius: p.radius + 0.0095 })), 1440);
+  railShape.holes.push(new THREE.Path(railOutline));
+  // Generous rounded edges (bevel) like a hand-finished rail.
+  const rail = extrude(railShape, railTop + 0.035 - 0.024, railMat, { bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.009, bevelSegments: 6, curveSegments: 12 });
   rail.position.y = -0.035;
   rail.castShadow = shadows;
   rail.receiveShadow = true;
@@ -133,6 +150,21 @@ export function buildTableMesh(geom, quality) {
     group.add(floor);
     const liner = arcWall(p, hx + depth - 0.002, hy + depth - 0.002, -0.004, railTop + 0.004);
     if (liner) group.add(new THREE.Mesh(liner, leather));
+    // Rolled leather lip where the pocket meets the rail
+    for (const run of arcRuns(p, hx + depth - 0.002, hy + depth - 0.002, p.radius)) {
+      const pts = run.map((a) => new THREE.Vector3(p.x + Math.cos(a) * (p.radius + 0.003), railTop + 0.003, -(p.y + Math.sin(a) * (p.radius + 0.003))));
+      if (pts.length < 2) continue;
+      const lip = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 2, 0.0065, 10, false), leather);
+      lip.castShadow = shadows;
+      group.add(lip);
+    }
+    // Brushed brass casting on the rail around the pocket
+    const plate = pocketPlate(p, hx + depth + 0.004, hy + depth + 0.004, p.radius + 0.008, p.radius + 0.045, railTop + 0.0002, railTop + 0.0028);
+    if (plate) {
+      const m = new THREE.Mesh(plate, brass);
+      m.receiveShadow = true;
+      group.add(m);
+    }
   }
 
   // ---- Diamonds (sights) ----------------------------------------------------
@@ -329,6 +361,7 @@ function unionOutline(hw, hh, pockets, samples) {
 function arcWall(p, hw, hh, y0, y1, radius = p.radius) {
   const n = 120;
   const pos = [];
+  const uv = [];
   const outside = (x, y) => Math.abs(x) > hw || Math.abs(y) > hh;
   const pts = [];
   for (let i = 0; i <= n; i++) {
@@ -342,10 +375,71 @@ function arcWall(p, hw, hh, y0, y1, radius = p.radius) {
     // two triangles: (a,y0) (b,y0) (b,y1) / (a,y0) (b,y1) (a,y1)
     pos.push(ax, y0, -ay, bx, y0, -by, bx, y1, -by);
     pos.push(ax, y0, -ay, bx, y1, -by, ax, y1, -ay);
+    const u0 = (i / n) * 6;
+    const u1 = ((i + 1) / n) * 6;
+    uv.push(u0, y0 * 8, u1, y0 * 8, u1, y1 * 8, u0, y0 * 8, u1, y1 * 8, u0, y1 * 8);
   }
   if (!pos.length) return null;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Contiguous angle runs (radians) where a pocket circle lies outside the cushion rectangle. */
+function arcRuns(p, hw, hh, radius, n = 120) {
+  const out = (a) => {
+    const x = p.x + Math.cos(a) * radius;
+    const y = p.y + Math.sin(a) * radius;
+    return Math.abs(x) > hw || Math.abs(y) > hh;
+  };
+  const flags = [];
+  for (let i = 0; i < n; i++) flags.push(out((i / n) * Math.PI * 2));
+  // start scanning just after an "inside" sample so runs do not wrap
+  const start = flags.indexOf(false);
+  if (start < 0) return [Array.from({ length: n + 1 }, (_, i) => (i / n) * Math.PI * 2)];
+  const runs = [];
+  let cur = null;
+  for (let k = 1; k <= n; k++) {
+    const i = (start + k) % n;
+    const a = ((start + k) / n) * Math.PI * 2;
+    if (flags[i]) {
+      if (!cur) cur = [];
+      cur.push(a);
+    } else if (cur) {
+      runs.push(cur);
+      cur = null;
+    }
+  }
+  if (cur) runs.push(cur);
+  return runs;
+}
+
+/** Flat metal plate (annulus sector) on the rail top around a pocket. */
+function pocketPlate(p, hw, hh, r0, r1, y0, y1) {
+  const pos = [];
+  const uv = [];
+  const quad = (a, b, c, d, ua, ub) => {
+    pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+    uv.push(ua[0], ua[1], ub[0], ua[1], ub[0], ub[1], ua[0], ua[1], ub[0], ub[1], ua[0], ub[1]);
+  };
+  const P = (a, r, y) => [p.x + Math.cos(a) * r, y, -(p.y + Math.sin(a) * r)];
+  for (const run of arcRuns(p, hw, hh, r0)) {
+    for (let i = 0; i < run.length - 1; i++) {
+      const a = run[i];
+      const b = run[i + 1];
+      const u0 = i / run.length;
+      const u1 = (i + 1) / run.length;
+      quad(P(a, r0, y1), P(a, r1, y1), P(b, r1, y1), P(b, r0, y1), [u0, 0], [u1, 1]); // top
+      quad(P(a, r1, y1), P(a, r1, y0), P(b, r1, y0), P(b, r1, y1), [u0, 0], [u1, 0.05]); // outer edge
+      quad(P(a, r0, y0), P(a, r0, y1), P(b, r0, y1), P(b, r0, y0), [u0, 0], [u1, 0.05]); // inner edge
+    }
+  }
+  if (!pos.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.computeVertexNormals();
   return g;
 }
