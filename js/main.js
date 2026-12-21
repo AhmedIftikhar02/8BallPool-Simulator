@@ -214,8 +214,13 @@ function start(saved = {}) {
   }
   applySettings({ powerSide: 1 });
 
-  window.addEventListener('resize', () => view.resize());
-  window.addEventListener('orientationchange', () => setTimeout(() => view.resize(), 200));
+  const onResize = () => {
+    view.resize();
+    aimLine.setResolution(stage.clientWidth || window.innerWidth, stage.clientHeight || window.innerHeight);
+  };
+  onResize();
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', () => setTimeout(onResize, 200));
 
   // Live-update support for the artifact viewer: keep the table between edits.
   window.claude?.hot?.snapshot?.(() => ({

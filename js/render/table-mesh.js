@@ -19,12 +19,12 @@ export function buildTableMesh(geom, quality) {
   const railTop = t.railHeight;
 
   // ---- Materials -----------------------------------------------------------
-  const clothTex = clothTexture('#1d6b48');
+  const clothTex = clothTexture('#0f5233');
   clothTex.repeat.set(5, 5);
-  const cloth = new THREE.MeshStandardMaterial({ color: 0xffffff, map: clothTex, roughness: 0.92, metalness: 0, envMapIntensity: 0.12 });
+  const cloth = new THREE.MeshStandardMaterial({ color: 0xffffff, map: clothTex, roughness: 0.95, metalness: 0, envMapIntensity: 0.05 });
   const cushionTex = clothTex.clone();
   cushionTex.needsUpdate = true;
-  const cushionMat = new THREE.MeshStandardMaterial({ color: 0xdfe8e2, map: cushionTex, roughness: 0.9, envMapIntensity: 0.12 });
+  const cushionMat = new THREE.MeshStandardMaterial({ color: 0xd2dcd6, map: cushionTex, roughness: 0.95, envMapIntensity: 0.05 });
   const wood = woodTexture('#3a1f12', 5);
   wood.repeat.set(1.6, 6);
   const railMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: wood, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.45, envMapIntensity: 0.3 });
