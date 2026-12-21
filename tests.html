@@ -21,14 +21,15 @@
 </head>
 <body>
 <main>
-  <h1>Physics validation</h1>
-  <p>Each check compares the simulator with a closed-form result or a standard pool rule. Values shown are measured from the current parameters.</p>
+  <h1>Physics &amp; rules validation</h1>
+  <p>Physics checks compare the simulator with a closed-form result or a standard pool rule, using the default parameters. Rules checks run WPA 8-ball situations through the referee.</p>
   <div id="summary">Running…</div>
   <ol id="list"></ol>
 </main>
 <script type="module">
   import { runAll } from './js/tests/physics-tests.js';
-  const results = runAll();
+  import { runRules } from './js/tests/rules-tests.js';
+  const results = [...runAll(), ...runRules().map((r) => ({ ...r, name: `Rules · ${r.name}` }))];
   window.__testResults = results;
   const list = document.getElementById('list');
   for (const r of results) {

@@ -10,6 +10,7 @@ import { Sound } from './audio/sound.js';
 import { GameController } from './game/controller.js';
 import { loadSettings, saveSettings } from './game/settings.js';
 import { BALL } from './physics/constants.js';
+import * as THREE from 'three';
 
 function start(saved = {}) {
   const settings = loadSettings();
@@ -43,8 +44,18 @@ function start(saved = {}) {
       game.startPractice();
       rig.setMode(game.overview ? 'overview' : 'aim');
     },
+    onStartMatch: (names) => {
+      sound.unlock();
+      hud.showMenu(false);
+      hud.showHud(true);
+      game.startMatch(names);
+      rig.setMode(game.overview ? 'overview' : 'aim');
+    },
     onMainMenu: () => {
       pause(false);
+      hud.hideMatchOverlays();
+      game.blocked = false;
+      marker.visible = false;
       hud.showHud(false);
       hud.showMenu(true);
       game.phase = 'menu';
@@ -63,6 +74,21 @@ function start(saved = {}) {
   const rig = new CameraRig(view.camera);
   game = new GameController({ view, balls, cue, aimLine, rig, hud, sound, settings });
   view.scene.add(buildTableMesh(game.geom, settings.quality));
+
+  // Gold ring on the rail marking the pocket called for the 8-ball.
+  const marker = new THREE.Mesh(
+    new THREE.RingGeometry(1, 1.18, 48),
+    new THREE.MeshBasicMaterial({ color: 0xd9b46a, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false })
+  );
+  marker.rotation.x = -Math.PI / 2;
+  marker.visible = false;
+  view.scene.add(marker);
+  game.pocketMarker = (p) => {
+    marker.visible = !!p;
+    if (!p) return;
+    marker.scale.setScalar(p.radius + 0.008);
+    marker.position.set(p.x, game.geom.table.railHeight + 0.003, -p.y);
+  };
   hud.maxTip = settings.physics.maxTipOffset;
   hud.setElevation(settings.defaultElevation);
 
@@ -107,7 +133,7 @@ function start(saved = {}) {
       else pause(!paused);
       return true;
     }
-    if (!document.getElementById('pause').hidden) return false;
+    if (!document.getElementById('pause').hidden || game.blocked) return false;
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
       const step = e.shiftKey ? 0.02 : 0.2;
       game.heading += (k === 'ArrowLeft' ? 1 : -1) * step * (Math.PI / 180);
@@ -120,7 +146,7 @@ function start(saved = {}) {
     if (k === ' ') return game.shoot(), true;
     if (k === 'c' || k === 'C') return game.toggleOverview(), true;
     if (k === 'u' || k === 'U') return game.undo(), true;
-    if (k === 'r' || k === 'R') return game.phase !== 'stroke' && game.rerack(), true;
+    if (k === 'r' || k === 'R') return game.mode === 'practice' && game.phase !== 'stroke' && game.rerack(), true;
     if (k === 'b' || k === 'B') return game.toggleTool('place'), true;
     if (k === 'e' || k === 'E') return game.toggleTool('edit'), true;
     return false;
@@ -153,7 +179,7 @@ function start(saved = {}) {
 
   // Live-update support for the artifact viewer: keep the table between edits.
   window.claude?.hot?.snapshot?.(() => ({
-    inGame: game.phase !== 'menu',
+    inGame: game.phase !== 'menu' && game.mode === 'practice',
     snap: game.world.snapshot(),
     heading: game.heading,
   }));

@@ -2,6 +2,8 @@ import { PARAM_META, DEFAULT_PARAMS } from '../physics/constants.js';
 
 const $ = (id) => document.getElementById(id);
 
+const BALL_DOT = { 1: '#f2b705', 2: '#1d3f9e', 3: '#c8201e', 4: '#4b2477', 5: '#ec6a12', 6: '#0f6b3a', 7: '#6e1414' };
+
 /**
  * DOM HUD: power pull, cue-tip (spin) control, fine aim wheel, menus and
  * settings. It reports intent through callbacks and never touches physics.
@@ -259,6 +261,22 @@ export class Hud {
     on('btn-edit', () => this.cb.onToggleEdit());
     on('btn-camera', () => this.cb.onToggleCamera());
     on('menu-practice', () => this.cb.onStartPractice());
+    on('menu-play', () => {
+      $('setup').hidden = false;
+      setTimeout(() => $('name-0').focus(), 50);
+    });
+    on('setup-close', () => ($('setup').hidden = true));
+    $('setup-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const n0 = $('name-0').value.trim() || 'Player 1';
+      const n1 = $('name-1').value.trim() || 'Player 2';
+      $('setup').hidden = true;
+      this.cb.onStartMatch([n0, n1]);
+    });
+    on('go-menu', () => {
+      $('gameover').hidden = true;
+      this.cb.onMainMenu();
+    });
     on('menu-settings', () => this.openSettings());
     on('pause-resume', () => this.cb.onResume());
     on('pause-settings', () => this.openSettings());
@@ -300,6 +318,88 @@ export class Hud {
     el.classList.add('show');
     clearTimeout(this._toastT);
     this._toastT = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  // ---------------------------------------------------------------- match
+  setMode(mode) {
+    document.body.classList.toggle('body-2p', mode === '2p');
+    $('scoreboard').hidden = mode !== '2p';
+    $('mode-chip').textContent = mode === '2p' ? '8-Ball' : 'Practice';
+    this.setHint('');
+  }
+
+  updateScoreboard(rules, onTable) {
+    rules.players.forEach((p, i) => {
+      const card = $(`p${i}`);
+      card.classList.toggle('active', rules.current === i);
+      card.querySelector('.p-name').textContent = p.name;
+      const onEight = rules.isOnEight(i, onTable);
+      card.querySelector('.p-group').textContent = p.group ? (onEight ? 'On the 8' : p.group === 'solids' ? 'Solids' : 'Stripes') : 'Open table';
+      const wrap = card.querySelector('.p-balls');
+      wrap.innerHTML = '';
+      if (!p.group) return;
+      const ids = p.group === 'solids' ? [1, 2, 3, 4, 5, 6, 7] : [9, 10, 11, 12, 13, 14, 15];
+      for (const id of ids) {
+        const dot = document.createElement('span');
+        const color = BALL_DOT[id > 8 ? id - 8 : id];
+        dot.className = `pb${id > 8 ? ' stripe' : ''}${onTable.has(id) ? '' : ' gone'}`;
+        dot.style.background = color;
+        dot.style.setProperty('--c', color);
+        dot.title = `Ball ${id}${onTable.has(id) ? '' : ' (pocketed)'}`;
+        wrap.append(dot);
+      }
+      if (onEight) {
+        const e = document.createElement('span');
+        e.className = 'pb eight';
+        e.title = '8-ball';
+        wrap.append(e);
+      }
+    });
+  }
+
+  showHandover(name, reason, sub, onReady) {
+    $('ho-name').textContent = name;
+    $('ho-reason').textContent = reason;
+    $('ho-sub').textContent = reason.toLowerCase().includes(sub.toLowerCase()) ? '' : sub;
+    $('handover').hidden = false;
+    const btn = $('ho-ready');
+    btn.onclick = () => {
+      $('handover').hidden = true;
+      onReady();
+    };
+    setTimeout(() => btn.focus(), 50);
+  }
+
+  showDecision(who, title, reason, options, onPick) {
+    $('dc-who').textContent = `${who} decides`;
+    $('dc-title').textContent = title;
+    $('dc-reason').textContent = reason;
+    const wrap = $('dc-options');
+    wrap.innerHTML = '';
+    options.forEach(([key, label], i) => {
+      const b = el('button', `btn${i === 0 ? ' primary' : ''}`, label);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        $('decision').hidden = true;
+        onPick(key);
+      });
+      wrap.append(b);
+    });
+    $('decision').hidden = false;
+  }
+
+  showGameOver(winner, reason, onRematch) {
+    $('go-name').textContent = `${winner} wins`;
+    $('go-reason').textContent = reason;
+    $('gameover').hidden = false;
+    $('go-rematch').onclick = () => {
+      $('gameover').hidden = true;
+      onRematch();
+    };
+  }
+
+  hideMatchOverlays() {
+    for (const id of ['handover', 'decision', 'gameover', 'setup']) $(id).hidden = true;
   }
 
   setFps(text) {
@@ -388,6 +488,10 @@ export class Hud {
       seg('Camera after the shot', 'afterShotCamera', [
         ['stay', 'Stay'],
         ['overview', 'Table view'],
+      ]);
+      seg('Turn handover screen (2 players)', 'turnHandover', [
+        [true, 'On'],
+        [false, 'Off'],
       ]);
       seg('Power control side', 'powerSide', [
         ['right', 'Right'],

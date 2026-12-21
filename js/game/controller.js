@@ -3,6 +3,7 @@ import { buildTableGeometry } from '../physics/table-geometry.js';
 import { PhysicsWorld } from '../physics/world.js';
 import { computeStrike, powerToCueSpeed, launchSpeed } from '../physics/cue.js';
 import { rackPositions, cueBallStart } from './rack.js';
+import { EightBallRules, shotRecordFromEvents, DECISION_OPTIONS } from './rules.js';
 
 const DEG = Math.PI / 180;
 const CUE_GAP = 0.012; // resting tip distance behind the ball (m)
@@ -41,13 +42,36 @@ export class GameController {
     this.pulling = false;
     this.overview = false;
     this.lastShot = null;
+    this.rules = null;
+    this.shotLog = [];
+    this.blocked = false; // a dialog (handover, decision, game over) is open
+    this.pocketMarker = null; // set by main: (pocket|null) => void
   }
 
   // ---------------------------------------------------------------- setup
   startPractice() {
     this.mode = 'practice';
+    this.rules = null;
+    this.blocked = false;
     this.rerack();
     this.phase = 'aim';
+    this.hud.setMode('practice');
+  }
+
+  /** Start a local two-player 8-ball match. */
+  startMatch(names, breaker = 0) {
+    this.mode = '2p';
+    this.matchNames = names;
+    this.rules = new EightBallRules(names, breaker);
+    this.blocked = false;
+    this.rerack();
+    this.hud.setMode('2p');
+    this.beginTurn({ reasons: ['Break — cue ball in hand behind the head string'], first: true });
+  }
+
+  rematch() {
+    const nextBreaker = this.rules ? 1 - this.rules.breaker : 0;
+    this.startMatch(this.matchNames, nextBreaker);
   }
 
   rerack() {
@@ -134,7 +158,33 @@ export class GameController {
 
   // --------------------------------------------------------------- shooting
   canShoot() {
-    return this.phase === 'aim' && !!this.cueBall && this.cueBall.onTable;
+    if (this.phase !== 'aim' || this.blocked || !this.cueBall || !this.cueBall.onTable) return false;
+    if (this.rules && this.rules.needsCall(this.objectBallsOnTable()) && this.rules.calledPocket === null) return false;
+    return true;
+  }
+
+  objectBallsOnTable() {
+    return new Set(this.world.balls.filter((b) => b.id !== 0 && b.onTable).map((b) => b.id));
+  }
+
+  /** Tap near a pocket to nominate it for the 8-ball. */
+  pickPocket([x, y]) {
+    if (!this.rules || this.phase !== 'aim' || this.blocked) return false;
+    if (!this.rules.needsCall(this.objectBallsOnTable())) return false;
+    let best = null;
+    let bd = 0.16;
+    for (const p of this.geom.pockets) {
+      const d = Math.hypot(p.x - x, p.y - y);
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    if (!best) return false;
+    this.rules.calledPocket = best.id;
+    this.pocketMarker && this.pocketMarker(best);
+    this.hud.setHint('8-ball called — shoot when ready');
+    return true;
   }
 
   powerStart() {
@@ -154,6 +204,9 @@ export class GameController {
     const cueSpeed = powerToCueSpeed(power, this.world.params);
     this.preShot = { snap: this.world.snapshot(), heading: this.heading };
     this.shotFocus = { x: this.cueBall.x, y: this.cueBall.y };
+    this.onTableBefore = this.objectBallsOnTable();
+    this.shotLog = [];
+    this.world.events.length = 0;
     const pull = CUE_GAP + power * MAX_PULL;
     // forward stroke: accelerate from rest to cueSpeed over the pull distance
     const duration = Math.min(0.6, Math.max(0.06, (2 * pull) / Math.max(cueSpeed, 0.3)));
@@ -178,7 +231,7 @@ export class GameController {
   }
 
   undo() {
-    if (!this.preShot || this.phase === 'stroke') return;
+    if (this.mode !== 'practice' || !this.preShot || this.phase === 'stroke') return;
     this.world.restore(this.preShot.snap);
     this.heading = this.preShot.heading;
     this.phase = 'aim';
@@ -192,16 +245,28 @@ export class GameController {
     this.tool = tool;
     this.hud.setPressed('btn-place', tool === 'place');
     this.hud.setPressed('btn-edit', tool === 'edit');
-    this.hud.setHint(tool === 'place' ? 'Drag the cue ball to place it' : tool === 'edit' ? 'Drag any ball to set up a shot' : '');
+    let hint = tool === 'place' ? 'Drag the cue ball to place it' : tool === 'edit' ? 'Drag any ball to set up a shot' : '';
+    if (tool === 'place' && this.kitchenOnly()) hint = 'Ball in hand behind the head string — drag the cue ball';
+    else if (tool === 'place' && this.rules) hint = 'Ball in hand — drag the cue ball anywhere';
+    this.hud.setHint(hint);
+  }
+
+  kitchenOnly() {
+    return !!this.rules && this.rules.ballInHand === 'kitchen';
   }
 
   toggleTool(tool) {
-    if (this.phase !== 'aim') return;
+    if (this.phase !== 'aim' || this.blocked) return;
+    if (this.mode === '2p' && (tool === 'edit' || !this.rules.ballInHand)) return;
     this.setTool(this.tool === tool ? null : tool);
   }
 
   pickBall([x, y]) {
-    if (this.phase !== 'aim' || !this.tool) return null;
+    if (this.phase !== 'aim' || this.blocked) return null;
+    if (this.pickPocket([x, y])) return null;
+    // In a match, the cue ball can always be grabbed while ball in hand.
+    if (this.rules && this.rules.ballInHand && !this.tool) this.setTool('place');
+    if (!this.tool) return null;
     let best = null;
     let bd = this.R * 2.2;
     for (const b of this.world.balls) {
@@ -223,6 +288,8 @@ export class GameController {
     const steps = 12;
     const sx = b.x;
     const sy = b.y;
+    // Behind the head string: the ball's centre must stay in the kitchen.
+    if (id === 0 && this.kitchenOnly()) x = Math.min(x, this.geom.headString - 0.001);
     for (let i = steps; i >= 1; i--) {
       const tx = sx + ((x - sx) * i) / steps;
       const ty = sy + ((y - sy) * i) / steps;
@@ -328,6 +395,7 @@ export class GameController {
       this.poseCueFollow(-0.05 * f);
     }
     for (const e of ev) {
+      this.shotLog.push(e);
       if (e.type === 'ball') this.sound.hit('ball', e.speed);
       else if (e.type === 'cushion') this.sound.hit('cushion', e.speed);
       else if (e.type === 'pocket') this.sound.hit('pocket', 1);
@@ -354,6 +422,10 @@ export class GameController {
     this.phase = 'aim';
     this.stroke = null;
     this.rig.setMode(this.overview ? 'overview' : 'aim');
+    if (this.rules) {
+      this.judgeShot();
+      return;
+    }
     const cb = this.cueBall;
     if (cb.state === STATE.POCKETED) {
       // Practice: scratch → cue ball in hand behind the head string
@@ -367,6 +439,97 @@ export class GameController {
     }
     const left = this.world.balls.filter((b) => b.id !== 0 && b.onTable).length;
     if (left === 0) this.hud.toast('Table cleared');
+  }
+
+  // ---------------------------------------------------------- 8-ball match
+  judgeShot() {
+    const r = this.rules;
+    const rec = shotRecordFromEvents(this.shotLog);
+    const out = r.judge(rec, this.onTableBefore || this.objectBallsOnTable());
+    this.pocketMarker && this.pocketMarker(null);
+    this.hud.updateScoreboard(r, this.objectBallsOnTable());
+    if (out.gameOver) {
+      this.blocked = true;
+      this.setTool(null);
+      this.hud.showGameOver(r.players[out.winner].name, out.reasons[0], () => this.rematch());
+      return;
+    }
+    if (out.decision) {
+      this.blocked = true;
+      const d = out.decision;
+      const titles = {
+        illegalBreak: 'Illegal break',
+        eightBreak: '8-ball on the break',
+        eightBreakScratch: '8-ball on the break with a scratch',
+      };
+      this.hud.showDecision(r.players[d.chooser].name, titles[d.kind], out.reasons.join('. '), DECISION_OPTIONS[d.kind], (opt) => this.applyDecision(out, opt));
+      return;
+    }
+    this.beginTurn(out);
+  }
+
+  applyDecision(out, option) {
+    const res = this.rules.resolveDecision(out.decision, option);
+    this.blocked = false;
+    if (res.rerack) {
+      this.rerack();
+      this.beginTurn({ reasons: ['Re-rack — break with ball in hand behind the head string'], continueTurn: res.breaker === out.shooter });
+      return;
+    }
+    if (res.respotEight) this.spotBall(8);
+    this.beginTurn({ reasons: [option === 'accept' ? 'Table accepted' : '8-ball re-spotted'], continueTurn: res.shooter === out.shooter });
+  }
+
+  /** Re-spot a ball on the foot spot, or as close behind it as possible. */
+  spotBall(id) {
+    const b = this.world.ball(id);
+    const [fx, fy] = this.geom.footSpot;
+    const step = 2 * this.R + 0.0005;
+    // WPA: on the long string behind the foot spot, otherwise in front of it.
+    const candidates = [];
+    for (let k = 0; k <= 20; k++) candidates.push(fx + k * step);
+    for (let k = 1; k <= 30; k++) candidates.push(fx - k * step);
+    for (const x of candidates) {
+      if (this.world.isFreeSpot(x, fy, id)) {
+        b.place(x, fy, this.R);
+        return;
+      }
+    }
+  }
+
+  /** Put the cue ball back on the table for ball in hand. */
+  placeCueBallForHand() {
+    const cb = this.cueBall;
+    const kitchen = this.kitchenOnly();
+    const needs = !cb.onTable || (kitchen && cb.x > this.geom.headString);
+    if (!needs) return;
+    const c = cueBallStart(this.geom);
+    let y = 0;
+    for (let k = 0; k < 40 && !this.world.isFreeSpot(c.x, y, 0); k++) y = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.06;
+    cb.place(c.x, y, this.R);
+  }
+
+  beginTurn(out) {
+    const r = this.rules;
+    this.phase = 'aim';
+    if (r.ballInHand) this.placeCueBallForHand();
+    this.setTool(r.ballInHand ? 'place' : null);
+    const onTable = this.objectBallsOnTable();
+    this.hud.updateScoreboard(r, onTable);
+    const player = r.player;
+    if (r.needsCall(onTable)) this.hud.setHint(`${player.name} is on the 8 — tap a pocket to call it`);
+    // aim the new shooter at the centre of the table from wherever the cue ball is
+    const cb = this.cueBall;
+    if (!out.continueTurn) this.heading = Math.atan2(-cb.y, (cb.x < 0 ? this.geom.footSpot[0] : -this.geom.footSpot[0]) - cb.x);
+    const reason = out.reasons.join('. ');
+    const handover = !out.continueTurn && this.settings.turnHandover;
+    if (handover) {
+      this.blocked = true;
+      const sub = r.ballInHand === 'anywhere' ? 'Ball in hand anywhere' : r.ballInHand === 'kitchen' ? 'Ball in hand behind the head string' : player.group ? `You are on ${r.needsCall(onTable) ? 'the 8-ball' : player.group}` : 'Table is open';
+      this.hud.showHandover(player.name, reason, sub, () => (this.blocked = false));
+    } else {
+      this.hud.toast(out.foul ? `Foul — ${out.reasons[0]}` : out.continueTurn && !out.first ? `${player.name} continues` : `${player.name} to shoot`);
+    }
   }
 
   toggleOverview() {

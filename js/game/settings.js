@@ -12,6 +12,7 @@ export const DEFAULT_SETTINGS = {
   afterShotCamera: 'stay', // 'stay' | 'overview'
   powerSide: 'right', // which edge holds the power control on touch screens
   showShotSpeed: true,
+  turnHandover: true, // hide the table between players in a local match
   showFps: false,
   defaultElevation: 4, // degrees
   physics: { ...DEFAULT_PARAMS },
