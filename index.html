@@ -1,5 +1,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b100e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>8 Ball Pool Simulator</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -125,6 +128,7 @@
   .btn small { font: 500 11px/1 var(--body); letter-spacing: 0; text-transform: none; opacity: .7; }
   .btn[disabled] { opacity: .45; cursor: not-allowed; }
   .btn.ghost { background: transparent; }
+  a.btn { color: var(--text); text-decoration: none; box-sizing: border-box; }
   .menu-foot { margin-top: 18px; color: var(--muted); font-size: 12px; }
   .menu-foot a { color: var(--gold); text-decoration: none; }
 
@@ -354,6 +358,7 @@
         <button class="btn" id="menu-play">Play Game <small>2 players · same device</small></button>
         <button class="btn primary" id="menu-practice">Practice Mode <small>Solo table</small></button>
         <button class="btn" id="menu-settings">Settings</button>
+        <a class="btn" id="menu-app" href="https://github.com/AhmedIftikhar02/8BallPool-Simulator/releases/latest/download/8BallPool-Simulator.apk" target="_blank" rel="noopener">Download mobile app <small>Android · APK</small></a>
       </div>
       <p class="menu-foot"><a href="tests.html" target="_blank" rel="noopener">Physics validation checks</a></p>
     </div>
@@ -498,6 +503,28 @@
 } }
 </script>
 <script type="module" src="js/main.js"></script>
+<script>
+  // Platform-specific extras. Inside the Android app the download button is
+  // pointless; on iPhone an APK cannot be installed, so it is hidden there too.
+  (function () {
+    var native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    var ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var app = document.getElementById('menu-app');
+    if (app && (native || ios)) app.hidden = true;
+    // Installable web app + offline cache, only on the public GitHub Pages site.
+    if (/\.github\.io$/.test(location.hostname)) {
+      var m = document.createElement('link');
+      m.rel = 'manifest';
+      m.href = 'manifest.webmanifest';
+      document.head.appendChild(m);
+      var a = document.createElement('link');
+      a.rel = 'apple-touch-icon';
+      a.href = 'icons/icon-180.png';
+      document.head.appendChild(a);
+      if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+    }
+  })();
+</script>
 <script>
   // If the 3D engine cannot be fetched, say so instead of spinning forever.
   setTimeout(function () {

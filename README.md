@@ -5,6 +5,13 @@ aiming, cue-ball control, spin, cushion rebounds and speed control on a 9-ft tab
 
 No build step and no install: plain ES modules + [Three.js](https://threejs.org) loaded from a CDN.
 
+## Play
+
+- **Web (any browser):** https://ahmediftikhar02.github.io/8BallPool-Simulator/ — on phones use the browser menu's *Install app / Add to Home Screen* for a full-screen app that also works offline.
+- **Android app (APK):** [download the latest build](https://github.com/AhmedIftikhar02/8BallPool-Simulator/releases/latest/download/8BallPool-Simulator.apk). Android asks to allow installs from this source because the app is not from the Play Store.
+
+Both are rebuilt automatically on every push to `main` by GitHub Actions (`.github/workflows/`): `pages.yml` publishes the site, `android.yml` builds the APK with Capacitor and attaches it to a new release.
+
 ## Run locally
 
 Serve the folder with any static server and open `index.html`, for example:

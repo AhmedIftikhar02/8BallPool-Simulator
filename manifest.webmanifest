@@ -1,0 +1,16 @@
+{
+  "name": "8 Ball Pool Simulator",
+  "short_name": "8 Ball Sim",
+  "description": "Physics-based 3D 8-ball pool on a 9-ft table for practising real-life shots.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b100e",
+  "theme_color": "#0b100e",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

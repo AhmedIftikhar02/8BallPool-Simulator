@@ -90,7 +90,8 @@ export class SceneView {
   }
 
   buildLights(q) {
-    this.scene.add(new THREE.HemisphereLight(0xcfd6ff, 0x1a120c, 0.5));
+    const full = this.qualityName === 'high';
+    this.scene.add(new THREE.HemisphereLight(0xcfd6ff, 0x1a120c, full ? 0.5 : 0.75));
 
     // Rectangular billiard lamp above the table
     const lampY = 0.95;
@@ -113,17 +114,21 @@ export class SceneView {
 
     // The lamp's diffuser as a real area light: soft even light on the cloth
     // and the rectangular lamp reflection you see on real balls.
-    RectAreaLightUniformsLib.init();
-    const panel = new THREE.RectAreaLight(0xfff3e2, 3.2, 1.84, 0.36);
-    panel.position.set(0, lampY, 0);
-    panel.rotation.x = -Math.PI / 2;
-    this.scene.add(panel);
+    // It is evaluated per pixel on every lit surface, which is the single
+    // most expensive light for phone GPUs, so it is used on High only.
+    if (full) {
+      RectAreaLightUniformsLib.init();
+      const panel = new THREE.RectAreaLight(0xfff3e2, 3.2, 1.84, 0.36);
+      panel.position.set(0, lampY, 0);
+      panel.rotation.x = -Math.PI / 2;
+      this.scene.add(panel);
+    }
 
     this.spots = [];
     const xs = [-0.75, 0, 0.75];
     xs.forEach((x, i) => {
       // Spots supply the shadows and the falloff toward the rails.
-      const s = new THREE.SpotLight(0xfff1dd, 10, 4, Math.PI / 2.7, 0.9, 1.5);
+      const s = new THREE.SpotLight(0xfff1dd, full ? 10 : 14, 4, Math.PI / 2.7, 0.9, 1.5);
       s.position.set(x, lampY, 0);
       s.target.position.set(x, 0, 0);
       // Only the centre light casts shadows on lower settings.

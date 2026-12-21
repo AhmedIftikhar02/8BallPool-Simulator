@@ -1,0 +1,9 @@
+{
+  "appId": "com.poolsim.eightball",
+  "appName": "8 Ball Pool Simulator",
+  "webDir": "www",
+  "backgroundColor": "#0b100e",
+  "android": {
+    "backgroundColor": "#0b100e"
+  }
+}

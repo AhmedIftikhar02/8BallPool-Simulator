@@ -639,7 +639,7 @@ export class Hud {
         ['medium', 'Medium'],
         ['high', 'High'],
       ]);
-      body.append(el('p', 'note', 'Low turns off shadows and lowers resolution for older phones.'));
+      body.append(el('p', 'note', 'High: full lighting for computers. Medium: lighter materials for phones and tablets. Low: no shadows, lowest resolution. The game reloads to apply.'));
       seg('Keep the frame rate smooth automatically', 'autoQuality', [
         [true, 'On'],
         [false, 'Off'],

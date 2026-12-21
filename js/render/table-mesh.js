@@ -37,10 +37,19 @@ export function buildTableMesh(geom, quality) {
     sheenColor: new THREE.Color(0x2c7a52),
     envMapIntensity: 0.06,
   };
-  const cloth = new THREE.MeshPhysicalMaterial({ color: 0xffffff, ...clothProps });
+  // Sheen + clear lighting model on High; phones get the standard model,
+  // which costs far less per pixel on the largest surface on screen.
+  const ClothMaterial = quality === 'high' ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
+  if (quality !== 'high') {
+    delete clothProps.sheen;
+    delete clothProps.sheenRoughness;
+    delete clothProps.sheenColor;
+  }
+  if (quality === 'low') delete clothProps.normalMap;
+  const cloth = new ClothMaterial({ color: 0xffffff, ...clothProps });
   const cushionTex = clothTex.clone();
   cushionTex.needsUpdate = true;
-  const cushionMat = new THREE.MeshPhysicalMaterial({ ...clothProps, map: cushionTex, color: 0xd2dcd6 });
+  const cushionMat = new ClothMaterial({ ...clothProps, map: cushionTex, color: 0xd2dcd6 });
   const edgeShadow = new THREE.MeshBasicMaterial({ map: edgeShadowTexture(), transparent: true, depthWrite: false });
   // Lacquered walnut rails: grain, open pores and a clear coat on top.
   const texSize = quality === 'high' ? 2048 : quality === 'low' ? 512 : 1024;

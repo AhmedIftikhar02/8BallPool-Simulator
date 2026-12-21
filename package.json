@@ -1,0 +1,16 @@
+{
+  "name": "eight-ball-pool-simulator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Physics-based 3D 8-ball pool simulator. Dependencies are only used by the CI Android build.",
+  "scripts": {
+    "build:web": "bash tools/build-web.sh dist",
+    "build:app-web": "bash tools/build-web.sh www --bundle"
+  },
+  "dependencies": {
+    "@capacitor/android": "6.1.2",
+    "@capacitor/cli": "6.1.2",
+    "@capacitor/core": "6.1.2",
+    "three": "0.160.0"
+  }
+}

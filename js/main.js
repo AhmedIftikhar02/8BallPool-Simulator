@@ -200,7 +200,20 @@ function start(saved = {}) {
   }
 
   function applySettings(patch) {
-    if ('quality' in patch) view.setQuality(settings.quality);
+    if ('quality' in patch) {
+      // Materials and lights are chosen per quality level at start-up, so
+      // reload once the choice is safely stored (otherwise apply what we can live).
+      let stored = false;
+      try {
+        stored = JSON.parse(localStorage.getItem('pool-sim-settings-v1') || '{}').quality === settings.quality;
+      } catch {
+        stored = false;
+      }
+      if (stored) {
+        hud.toast('Applying graphics quality…', 1200);
+        setTimeout(() => location.reload(), 500);
+      } else view.setQuality(settings.quality);
+    }
     if ('sfxVolume' in patch) sound.setSfxVolume(settings.sfxVolume);
     if ('musicVolume' in patch) {
       sound.unlock();
@@ -259,14 +272,44 @@ function start(saved = {}) {
     }
   }
 
+  let lastSceneSig = '';
+  let lastCamSig = '';
+  let dirtyUntil = performance.now() + 1500;
+  const markDirty = () => (dirtyUntil = performance.now() + 400);
+  for (const ev of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'resize']) window.addEventListener(ev, markDirty, { passive: true });
+  view.renderer.shadowMap.autoUpdate = false;
+  function sceneSignature() {
+    const parts = [game.phase, game.heading.toFixed(5), hud.power.toFixed(3), game.pulling ? 1 : 0, hud.tipX.toFixed(3), hud.tipY.toFixed(3), game.elevation.toFixed(4)];
+    if (game.world.isMoving() || game.phase !== 'aim') parts.push(performance.now());
+    for (const b of game.world.balls) parts.push(b.state, b.x.toFixed(5), b.y.toFixed(5));
+    return parts.join('|');
+  }
+  function cameraSignature() {
+    const c = view.camera;
+    return [c.position.x, c.position.y, c.position.z, c.quaternion.x, c.quaternion.y, c.quaternion.z, c.aspect].map((v) => v.toFixed(5)).join('|');
+  }
   function frame(now) {
     const rawDt = (now - last) / 1000;
     const dt = Math.min(0.1, rawDt);
     last = now;
     if (!paused) game.update(dt);
     else game.rig.update(dt, game.cueBall || { x: 0, y: 0 }, game.heading, view.camera.aspect);
-    view.render();
-    watchPerformance(rawDt);
+    // Draw only when something on screen changed. An idle table stops
+    // costing GPU time, so phones stay cool and do not throttle.
+    const sceneSig = sceneSignature();
+    const camSig = cameraSignature();
+    const sceneChanged = sceneSig !== lastSceneSig;
+    if (sceneChanged || camSig !== lastCamSig || now < dirtyUntil) {
+      // shadows only move when objects move, not when the camera does
+      view.renderer.shadowMap.needsUpdate = sceneChanged || now < dirtyUntil;
+      view.render();
+      lastSceneSig = sceneSig;
+      lastCamSig = camSig;
+      watchPerformance(rawDt);
+    } else {
+      perfT = 0;
+      perfFrames = 0;
+    }
     if (settings.showFps) {
       frames++;
       fpsT += dt;

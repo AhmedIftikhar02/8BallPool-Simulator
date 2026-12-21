@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Assemble a standalone copy of the game in OUT (default: dist).
+#   bash tools/build-web.sh dist            # GitHub Pages: Three.js from the CDN
+#   bash tools/build-web.sh www --bundle    # Android app: Three.js copied in (works offline)
+#
+# index.html is authored as an Artifact page (the host adds <!doctype>/<html>);
+# here we add them so it runs in standards mode on any web server.
+set -euo pipefail
+
+OUT="${1:-dist}"
+MODE="${2:-}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+rm -rf "$OUT"
+mkdir -p "$OUT"
+{
+  echo '<!doctype html>'
+  echo '<html lang="en">'
+  cat index.html
+  echo '</html>'
+} > "$OUT/index.html"
+cp -R js icons tests.html manifest.webmanifest "$OUT/"
+sed "s/__BUILD__/${GITHUB_SHA:-dev}/" sw.js > "$OUT/sw.js"
+touch "$OUT/.nojekyll"
+
+if [ "$MODE" = "--bundle" ]; then
+  # Requires `npm install three@0.160.0` beforehand (done in CI, never locally).
+  V="$OUT/vendor/three"
+  mkdir -p "$V/build" "$V/jsm"
+  cp node_modules/three/build/three.module.js "$V/build/"
+  for d in environments lights lines; do
+    cp -R "node_modules/three/examples/jsm/$d" "$V/jsm/"
+  done
+  for f in "$OUT/index.html" "$OUT/tests.html"; do
+    sed -i.bak \
+      -e 's#https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js#./vendor/three/build/three.module.js#' \
+      -e 's#https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/#./vendor/three/jsm/#' \
+      "$f"
+    rm -f "$f.bak"
+  done
+fi
+
+echo "Built $OUT"
