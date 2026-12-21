@@ -29,7 +29,12 @@
 <script type="module">
   import { runAll } from './js/tests/physics-tests.js';
   import { runRules } from './js/tests/rules-tests.js';
-  const results = [...runAll(), ...runRules().map((r) => ({ ...r, name: `Rules · ${r.name}` }))];
+  import { runDrills } from './js/tests/drill-tests.js';
+  const results = [
+    ...runAll(),
+    ...runRules().map((r) => ({ ...r, name: `Rules · ${r.name}` })),
+    ...runDrills().map((r) => ({ ...r, name: `Drill · ${r.name}` })),
+  ];
   window.__testResults = results;
   const list = document.getElementById('list');
   for (const r of results) {

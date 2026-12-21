@@ -32,7 +32,14 @@ function start(saved = {}) {
     onFineAim: (dx) => game.fineAim(dx),
     onPause: () => pause(true),
     onResume: () => pause(false),
-    onRerack: () => game.phase !== 'stroke' && game.rerack(),
+    onRerack: () => resetTable(),
+    onDrill: (id, v) => game.startDrill(id, v),
+    onDrillReset: () => game.resetDrill(),
+    onDrillNext: () => game.nextVariation(1),
+    onDrillExit: () => game.exitDrill(),
+    onSaveSetup: (name) => game.saveCurrentSetup(name),
+    onLoadSetup: (s) => game.loadSetup(s),
+    canEditTable: () => game.mode === 'practice' && game.phase === 'aim',
     onUndo: () => game.undo(),
     onTogglePlace: () => game.toggleTool('place'),
     onToggleEdit: () => game.toggleTool('edit'),
@@ -56,6 +63,9 @@ function start(saved = {}) {
       hud.hideMatchOverlays();
       game.blocked = false;
       marker.visible = false;
+      game.drill = null;
+      game.drillVisual(null);
+      hud.showDrillBar(null);
       hud.showHud(false);
       hud.showMenu(true);
       game.phase = 'menu';
@@ -83,6 +93,23 @@ function start(saved = {}) {
   marker.rotation.x = -Math.PI / 2;
   marker.visible = false;
   view.scene.add(marker);
+  // Drill target ring on the cloth (where the cue ball should finish).
+  const zoneRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.94, 1, 72),
+    new THREE.MeshBasicMaterial({ color: 0xd9b46a, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false })
+  );
+  zoneRing.rotation.x = -Math.PI / 2;
+  zoneRing.visible = false;
+  zoneRing.renderOrder = 1;
+  view.scene.add(zoneRing);
+  game.drillVisual = (prep) => {
+    zoneRing.visible = !!(prep && prep.zone);
+    if (prep && prep.zone) {
+      zoneRing.scale.setScalar(prep.zone.r);
+      zoneRing.position.set(prep.zone.x, 0.0008, -prep.zone.y);
+    }
+    game.pocketMarker(prep && prep.pocket !== null ? game.geom.pockets[prep.pocket] : null);
+  };
   game.pocketMarker = (p) => {
     marker.visible = !!p;
     if (!p) return;
@@ -128,12 +155,13 @@ function start(saved = {}) {
     const k = e.key;
     if (k === 'Escape') {
       const paused = !document.getElementById('pause').hidden;
-      if (!document.getElementById('settings').hidden) hud.closeSettings();
+      if (!document.getElementById('drills').hidden) document.getElementById('drills').hidden = true;
+      else if (!document.getElementById('settings').hidden) hud.closeSettings();
       else if (!document.getElementById('spin-editor').hidden) document.getElementById('spin-editor').hidden = true;
       else pause(!paused);
       return true;
     }
-    if (!document.getElementById('pause').hidden || game.blocked) return false;
+    if (!document.getElementById('pause').hidden || !document.getElementById('drills').hidden || game.blocked) return false;
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
       const step = e.shiftKey ? 0.02 : 0.2;
       game.heading += (k === 'ArrowLeft' ? 1 : -1) * step * (Math.PI / 180);
@@ -146,10 +174,17 @@ function start(saved = {}) {
     if (k === ' ') return game.shoot(), true;
     if (k === 'c' || k === 'C') return game.toggleOverview(), true;
     if (k === 'u' || k === 'U') return game.undo(), true;
-    if (k === 'r' || k === 'R') return game.mode === 'practice' && game.phase !== 'stroke' && game.rerack(), true;
+    if (k === 'r' || k === 'R') return resetTable(), true;
+    if (k === 'n' || k === 'N') return game.nextVariation(1), true;
     if (k === 'b' || k === 'B') return game.toggleTool('place'), true;
     if (k === 'e' || k === 'E') return game.toggleTool('edit'), true;
     return false;
+  }
+
+  function resetTable() {
+    if (game.mode !== 'practice' || game.phase === 'stroke') return;
+    if (game.drill) game.resetDrill();
+    else game.rerack();
   }
 
   let paused = false;

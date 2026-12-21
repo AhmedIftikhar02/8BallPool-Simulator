@@ -1,4 +1,6 @@
 import { PARAM_META, DEFAULT_PARAMS } from '../physics/constants.js';
+import { DRILLS, drillKey } from '../game/drills.js';
+import { getStats, resetStats, getSetups, deleteSetup } from '../game/practice-store.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -261,6 +263,17 @@ export class Hud {
     on('btn-edit', () => this.cb.onToggleEdit());
     on('btn-camera', () => this.cb.onToggleCamera());
     on('menu-practice', () => this.cb.onStartPractice());
+    on('btn-drills', () => this.openDrills());
+    on('drills-close', () => ($('drills').hidden = true));
+    on('db-reset', () => this.cb.onDrillReset());
+    on('db-next', () => this.cb.onDrillNext());
+    on('db-exit', () => this.cb.onDrillExit());
+    document.querySelectorAll('.dtab').forEach((t) =>
+      t.addEventListener('click', () => {
+        document.querySelectorAll('.dtab').forEach((x) => x.setAttribute('aria-selected', String(x === t)));
+        this.renderDrills(t.dataset.dtab);
+      })
+    );
     on('menu-play', () => {
       $('setup').hidden = false;
       setTimeout(() => $('name-0').focus(), 50);
@@ -318,6 +331,112 @@ export class Hud {
     el.classList.add('show');
     clearTimeout(this._toastT);
     this._toastT = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  // --------------------------------------------------------------- drills
+  showDrillBar(prep, stat) {
+    const bar = $('drillbar');
+    bar.hidden = !prep;
+    if (!prep) return;
+    $('db-name').textContent = prep.drill.name;
+    $('db-var').textContent = prep.label;
+    const s = stat || { attempts: 0, made: 0, streak: 0, best: 0 };
+    const pct = s.attempts ? ` (${Math.round((s.made / s.attempts) * 100)}%)` : '';
+    $('db-stats').textContent = `${s.made}/${s.attempts} made${pct} · streak ${s.streak} · best ${s.best}`;
+    this.setHint(prep.drill.tip);
+  }
+
+  openDrills(tab = 'drills') {
+    if (!this.cb.canEditTable()) return;
+    $('drills').hidden = false;
+    document.querySelectorAll('.dtab').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.dtab === tab)));
+    this.renderDrills(tab);
+  }
+
+  renderDrills(tab) {
+    const body = $('drills-body');
+    body.innerHTML = '';
+    const close = () => ($('drills').hidden = true);
+    if (tab === 'drills') {
+      const stats = getStats();
+      for (const d of DRILLS) {
+        const row = el('div', 'drill-row');
+        row.append(el('h3', '', d.name), el('p', '', d.tip));
+        const chips = el('div', 'chips');
+        d.variations.forEach((v, i) => {
+          const s = stats[drillKey(d.id, i)];
+          const chip = el('button', 'chip');
+          chip.type = 'button';
+          chip.append(el('b', '', v.label), el('span', '', s ? `${s.made}/${s.attempts}` : 'Not tried'));
+          chip.addEventListener('click', () => {
+            close();
+            this.toast('Setting up…', 600);
+            // let the toast paint before the zone is simulated
+            setTimeout(() => this.cb.onDrill(d.id, i), 30);
+          });
+          chips.append(chip);
+        });
+        row.append(chips);
+        body.append(row);
+      }
+      const reset = el('button', 'small-btn', 'Clear all drill stats');
+      reset.type = 'button';
+      reset.addEventListener('click', () => {
+        if (reset.classList.contains('armed')) {
+          resetStats();
+          this.renderDrills('drills');
+        } else {
+          reset.classList.add('armed');
+          reset.textContent = 'Tap again to clear all stats';
+        }
+      });
+      body.append(reset);
+      body.append(el('p', 'note', 'Stats are kept in this browser only.'));
+    } else {
+      const form = el('form', 'setup-save');
+      const input = el('input');
+      input.id = 'setup-name';
+      input.placeholder = 'Name this table layout';
+      input.maxLength = 40;
+      const save = el('button', 'btn primary', 'Save');
+      save.type = 'submit';
+      form.append(input, save);
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = input.value.trim() || `Setup ${getSetups().length + 1}`;
+        const item = this.cb.onSaveSetup(name);
+        if (item) this.toast(`Saved "${item.name}"`);
+        else this.toast('Put the cue ball on the table first');
+        this.renderDrills('setups');
+      });
+      body.append(form, el('p', 'note', 'Saves where every ball is right now. Arrange balls with the hand tool first.'));
+      const list = getSetups();
+      if (!list.length) body.append(el('p', 'note', 'No saved setups yet.'));
+      for (const s of list) {
+        const item = el('div', 'setup-item');
+        const meta = el('div', 'meta');
+        meta.append(el('b', '', s.name), el('span', '', `${s.balls.length} object ball${s.balls.length === 1 ? '' : 's'} · ${new Date(s.created).toLocaleDateString()}`));
+        const load = el('button', 'small-btn gold', 'Load');
+        load.type = 'button';
+        load.addEventListener('click', () => {
+          close();
+          this.cb.onLoadSetup(s);
+        });
+        const del = el('button', 'small-btn', 'Delete');
+        del.type = 'button';
+        del.addEventListener('click', () => {
+          if (del.classList.contains('armed')) {
+            deleteSetup(s.id);
+            this.renderDrills('setups');
+          } else {
+            del.classList.add('armed');
+            del.textContent = 'Confirm';
+          }
+        });
+        item.append(meta, load, del);
+        body.append(item);
+      }
+    }
   }
 
   // ---------------------------------------------------------------- match
@@ -485,9 +604,9 @@ export class Hud {
       range('Aim sensitivity (drag on table)', s.aimSensitivity, 0.25, 2.5, 0.05, mult, (v) => set({ aimSensitivity: v }), 'set-aim');
       range('Fine aim sensitivity', s.fineAimSensitivity, 0.25, 3, 0.05, mult, (v) => set({ fineAimSensitivity: v }), 'set-fine');
       range('Camera zoom sensitivity', s.zoomSensitivity, 0.25, 2.5, 0.05, mult, (v) => set({ zoomSensitivity: v }), 'set-zoom');
-      seg('Camera after the shot', 'afterShotCamera', [
-        ['stay', 'Stay'],
-        ['overview', 'Table view'],
+      seg('Switch to table view after the shot', 'afterShotCamera', [
+        ['stay', 'Off'],
+        ['overview', 'On'],
       ]);
       seg('Turn handover screen (2 players)', 'turnHandover', [
         [true, 'On'],
@@ -498,6 +617,7 @@ export class Hud {
         ['left', 'Left'],
       ]);
       range('Default cue elevation', s.defaultElevation, 0, 15, 0.5, (v) => `${v}°`, (v) => set({ defaultElevation: v }), 'set-elev');
+      body.append(el('p', 'note', 'Spin and elevation go back to centre and the default after every shot. "Repeat shot" restores the settings of that shot.'));
       body.append(
         el(
           'p',

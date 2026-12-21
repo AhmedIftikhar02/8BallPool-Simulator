@@ -176,6 +176,36 @@
     .body-2p .mode-chip { display: none; }
   }
 
+  /* Drill bar (practice) sits where the scoreboard is in a match */
+  .drillbar { position: absolute; top: calc(var(--sat) + var(--edge)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 14px; border-radius: 14px; max-width: calc(100vw - 2 * var(--edge) - 380px); min-width: 0; }
+  .db-text { display: grid; gap: 3px; min-width: 0; margin-right: 6px; }
+  .db-title { font: 600 15px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .db-var { color: var(--gold); }
+  .db-stats { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .drillbar .icon-btn { width: 36px; height: 36px; border-radius: 10px; }
+  @media (max-width: 900px) { .drillbar { max-width: calc(100vw - 2 * var(--edge) - 300px); } .db-stats { display: none; } }
+
+  .drills-card { width: min(560px, 100%); }
+  .drill-row { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .drill-row:first-child { border-top: 0; padding-top: 0; }
+  .drill-row h3 { margin: 0; font: 600 16px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; }
+  .drill-row p { margin: 0; color: var(--muted); font-size: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: grid; gap: 2px; padding: 8px 11px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.03); cursor: pointer; text-align: left; min-width: 74px; }
+  .chip:hover { border-color: rgba(201,164,92,.5); }
+  .chip b { font: 600 13px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; }
+  .chip span { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .setup-save { display: flex; gap: 8px; }
+  .setup-save input { flex: 1; min-width: 0; background: #121815; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: 500 15px/1 var(--body); -webkit-user-select: text; user-select: text; }
+  .setup-save .btn { width: auto; flex: none; }
+  .setup-item { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .setup-item .meta { flex: 1; min-width: 0; }
+  .setup-item .meta b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .setup-item .meta span { font-size: 11px; color: var(--muted); }
+  .small-btn { padding: 8px 12px; border-radius: 9px; border: 1px solid var(--line); background: transparent; cursor: pointer; font: 600 12px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; }
+  .small-btn.gold { background: var(--gold-soft); border-color: var(--gold); }
+  .small-btn.armed { border-color: var(--danger); color: #f2a497; }
+
   .eyebrow { margin: 0 0 6px; font: 600 12px/1 var(--display); letter-spacing: .2em; text-transform: uppercase; color: var(--gold); }
   .big-name { margin: 0 0 10px; font: 700 clamp(30px, 6vw, 42px)/1.05 var(--display); letter-spacing: .05em; text-transform: uppercase; text-wrap: balance; }
   .dc-title { margin: 0 0 10px; font: 700 24px/1.1 var(--display); letter-spacing: .06em; text-transform: uppercase; }
@@ -231,7 +261,19 @@
       <div class="player glass" id="p0"><div class="p-head"><span class="p-turn" aria-hidden="true"></span><span class="p-name"></span><span class="p-group"></span></div><div class="p-balls"></div></div>
       <div class="player glass" id="p1"><div class="p-head"><span class="p-turn" aria-hidden="true"></span><span class="p-name"></span><span class="p-group"></span></div><div class="p-balls"></div></div>
     </div>
+    <div class="drillbar glass" id="drillbar" hidden>
+      <div class="db-text">
+        <div class="db-title"><span id="db-name"></span> <span class="db-var" id="db-var"></span></div>
+        <div class="db-stats" id="db-stats"></div>
+      </div>
+      <button class="icon-btn" id="db-reset" title="Set up again (R)" aria-label="Set the drill up again"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v5h5"/></svg></button>
+      <button class="icon-btn" id="db-next" title="Next variation (N)" aria-label="Next variation"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+      <button class="icon-btn" id="db-exit" title="Leave drill" aria-label="Leave drill"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
     <div class="top-right">
+      <button class="icon-btn practice-only" id="btn-drills" title="Drills and saved setups" aria-label="Drills and saved setups">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="0.6"/></svg>
+      </button>
       <button class="icon-btn practice-only" id="btn-rerack" title="Re-rack (R)" aria-label="Re-rack">
         <svg viewBox="0 0 24 24"><path d="M12 4 5 17h14z"/><circle cx="12" cy="12.5" r="1.4"/></svg>
       </button>
@@ -284,6 +326,20 @@
         <button class="btn" id="menu-settings">Settings</button>
       </div>
       <p class="menu-foot"><a href="tests.html" target="_blank" rel="noopener">Physics validation checks</a></p>
+    </div>
+  </div>
+
+  <!-- Drills and saved setups -->
+  <div class="overlay" id="drills" hidden>
+    <div class="card settings-card drills-card">
+      <div class="panel-head"><h2>Practice</h2>
+        <button class="icon-btn" id="drills-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="tabs" role="tablist">
+        <button class="tab dtab" role="tab" data-dtab="drills" aria-selected="true">Drills</button>
+        <button class="tab dtab" role="tab" data-dtab="setups" aria-selected="false">My setups</button>
+      </div>
+      <div class="settings-body" id="drills-body"></div>
     </div>
   </div>
 

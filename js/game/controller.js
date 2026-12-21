@@ -4,6 +4,8 @@ import { PhysicsWorld } from '../physics/world.js';
 import { computeStrike, powerToCueSpeed, launchSpeed } from '../physics/cue.js';
 import { rackPositions, cueBallStart } from './rack.js';
 import { EightBallRules, shotRecordFromEvents, DECISION_OPTIONS } from './rules.js';
+import { DRILLS, prepareVariation, judgeDrill, drillKey } from './drills.js';
+import { statFor, recordAttempt, saveSetup } from './practice-store.js';
 
 const DEG = Math.PI / 180;
 const CUE_GAP = 0.012; // resting tip distance behind the ball (m)
@@ -46,6 +48,90 @@ export class GameController {
     this.shotLog = [];
     this.blocked = false; // a dialog (handover, decision, game over) is open
     this.pocketMarker = null; // set by main: (pocket|null) => void
+    this.drillVisual = null; // set by main: (prepared|null) => void
+    this.drill = null; // prepared drill variation while a drill is running
+  }
+
+  // ---------------------------------------------------------------- drills
+  /** Put exactly these balls on the table; every other ball is removed. */
+  loadLayout(cue, balls) {
+    const w = this.world;
+    for (const b of w.balls) {
+      b.stop();
+      b.state = STATE.POCKETED;
+    }
+    w.ball(0).place(cue[0], cue[1], this.R);
+    for (const b of balls) {
+      const ball = w.ball(b.id);
+      if (ball) ball.place(b.x, b.y, this.R);
+    }
+    w.events.length = 0;
+    this.preShot = null;
+    this.stroke = null;
+    this.phase = 'aim';
+    this.setTool(null);
+    this.resetShotControls();
+    // face the first object ball (or the far end for cue-ball-only drills)
+    const t = balls[0] || { x: this.geom.halfLength, y: cue[1] };
+    this.heading = Math.atan2(t.y - cue[1], t.x - cue[0]);
+  }
+
+  startDrill(drillId, vIndex) {
+    const drill = DRILLS.find((d) => d.id === drillId);
+    if (!drill || this.mode !== 'practice') return;
+    const prep = prepareVariation(this.geom, this.world.params, drill, vIndex, this.settings.defaultElevation);
+    this.drill = prep;
+    this.loadLayout(prep.layout.cue, prep.layout.balls);
+    this.drillVisual && this.drillVisual(prep);
+    this.hud.showDrillBar(prep, statFor(drillKey(drill.id, vIndex)));
+  }
+
+  resetDrill() {
+    if (!this.drill || this.phase === 'stroke') return;
+    this.loadLayout(this.drill.layout.cue, this.drill.layout.balls);
+    this.hud.setHint(this.drill.drill.tip);
+  }
+
+  nextVariation(step = 1) {
+    if (!this.drill) return;
+    const n = this.drill.drill.variations.length;
+    this.startDrill(this.drill.drill.id, (this.drill.vIndex + step + n) % n);
+  }
+
+  exitDrill() {
+    if (!this.drill) return;
+    this.clearDrill();
+    this.rerack();
+  }
+
+  clearDrill() {
+    this.drill = null;
+    this.drillVisual && this.drillVisual(null);
+    this.hud.showDrillBar(null);
+  }
+
+  judgeDrillShot() {
+    const d = this.drill;
+    const res = judgeDrill(d, this.shotLog, this.world);
+    const key = drillKey(d.drill.id, d.vIndex);
+    const s = recordAttempt(key, res.success);
+    this.hud.showDrillBar(d, s);
+    this.hud.toast(res.success ? `Success · ${s.made}/${s.attempts}` : `${res.reason} · ${s.made}/${s.attempts}`, 2400);
+    this.hud.setHint('Press Reset (R) to set the drill up again');
+  }
+
+  saveCurrentSetup(name) {
+    const cb = this.cueBall;
+    if (!cb.onTable) return null;
+    const balls = this.world.balls.filter((b) => b.id !== 0 && b.onTable).map((b) => ({ id: b.id, x: b.x, y: b.y }));
+    return saveSetup(name, [cb.x, cb.y], balls);
+  }
+
+  loadSetup(setup) {
+    if (this.mode !== 'practice' || this.phase === 'stroke') return;
+    this.clearDrill();
+    this.loadLayout(setup.cue, setup.balls);
+    this.hud.toast(`Loaded "${setup.name}"`);
   }
 
   // ---------------------------------------------------------------- setup
@@ -53,6 +139,7 @@ export class GameController {
     this.mode = 'practice';
     this.rules = null;
     this.blocked = false;
+    this.clearDrill();
     this.rerack();
     this.phase = 'aim';
     this.hud.setMode('practice');
@@ -64,6 +151,7 @@ export class GameController {
     this.matchNames = names;
     this.rules = new EightBallRules(names, breaker);
     this.blocked = false;
+    this.clearDrill();
     this.rerack();
     this.hud.setMode('2p');
     this.beginTurn({ reasons: ['Break — cue ball in hand behind the head string'], first: true });
@@ -202,7 +290,13 @@ export class GameController {
     if (!this.canShoot() || power < 0.01) return;
     this.updateElevation();
     const cueSpeed = powerToCueSpeed(power, this.world.params);
-    this.preShot = { snap: this.world.snapshot(), heading: this.heading };
+    this.preShot = {
+      snap: this.world.snapshot(),
+      heading: this.heading,
+      tipX: this.hud.tipX,
+      tipY: this.hud.tipY,
+      elevation: this.userElevation,
+    };
     this.shotFocus = { x: this.cueBall.x, y: this.cueBall.y };
     this.onTableBefore = this.objectBallsOnTable();
     this.shotLog = [];
@@ -234,10 +328,19 @@ export class GameController {
     if (this.mode !== 'practice' || !this.preShot || this.phase === 'stroke') return;
     this.world.restore(this.preShot.snap);
     this.heading = this.preShot.heading;
+    // "Repeat shot" brings back the exact cue settings of that shot.
+    this.hud.setTip(this.preShot.tipX, this.preShot.tipY);
+    this.hud.setElevation(this.preShot.elevation);
     this.phase = 'aim';
     this.stroke = null;
     this.rig.setMode(this.overview ? 'overview' : 'aim');
     this.hud.toast('Shot reset');
+  }
+
+  /** After every shot the cue tip goes back to centre and elevation to the default. */
+  resetShotControls() {
+    this.hud.setTip(0, 0);
+    this.hud.setElevation(this.settings.defaultElevation);
   }
 
   // ------------------------------------------------------- ball placement
@@ -419,11 +522,16 @@ export class GameController {
   }
 
   onSettled() {
+    this.resetShotControls();
     this.phase = 'aim';
     this.stroke = null;
     this.rig.setMode(this.overview ? 'overview' : 'aim');
     if (this.rules) {
       this.judgeShot();
+      return;
+    }
+    if (this.drill) {
+      this.judgeDrillShot();
       return;
     }
     const cb = this.cueBall;
