@@ -1,0 +1,186 @@
+import { SceneView } from './render/scene.js';
+import { buildTableMesh } from './render/table-mesh.js';
+import { BallsView } from './render/balls-view.js';
+import { CueView } from './render/cue-view.js';
+import { AimLine } from './render/aim-line.js';
+import { CameraRig } from './render/camera-rig.js';
+import { TableInput } from './input/table-input.js';
+import { Hud } from './ui/hud.js';
+import { Sound } from './audio/sound.js';
+import { GameController } from './game/controller.js';
+import { loadSettings, saveSettings } from './game/settings.js';
+import { BALL } from './physics/constants.js';
+
+function start(saved = {}) {
+  const settings = loadSettings();
+  const stage = document.getElementById('stage');
+  const view = new SceneView(stage, settings.quality);
+  const sound = new Sound();
+  sound.setSfxVolume(settings.sfxVolume);
+  sound.musicVolume = settings.musicVolume;
+
+  let game = null;
+  const hud = new Hud({
+    canShoot: () => game.canShoot(),
+    canEditSpin: () => game.phase === 'aim',
+    onPowerStart: () => game.powerStart(),
+    onPowerChange: () => {},
+    onPowerRelease: (cancel) => game.powerRelease(cancel),
+    onTipChange: () => {},
+    onElevationChange: (deg) => (game.userElevation = deg),
+    onFineAim: (dx) => game.fineAim(dx),
+    onPause: () => pause(true),
+    onResume: () => pause(false),
+    onRerack: () => game.phase !== 'stroke' && game.rerack(),
+    onUndo: () => game.undo(),
+    onTogglePlace: () => game.toggleTool('place'),
+    onToggleEdit: () => game.toggleTool('edit'),
+    onToggleCamera: () => game.toggleOverview(),
+    onStartPractice: () => {
+      sound.unlock();
+      hud.showMenu(false);
+      hud.showHud(true);
+      game.startPractice();
+      rig.setMode(game.overview ? 'overview' : 'aim');
+    },
+    onMainMenu: () => {
+      pause(false);
+      hud.showHud(false);
+      hud.showMenu(true);
+      game.phase = 'menu';
+    },
+    getSettings: () => settings,
+    onSettingsChange: (patch) => {
+      Object.assign(settings, patch);
+      saveSettings(settings);
+      applySettings(patch);
+    },
+    onSettingsClosed: () => {},
+  });
+  const balls = new BallsView(view.scene, BALL.radius, settings.quality);
+  const cue = new CueView(view.scene);
+  const aimLine = new AimLine(view.scene);
+  const rig = new CameraRig(view.camera);
+  game = new GameController({ view, balls, cue, aimLine, rig, hud, sound, settings });
+  view.scene.add(buildTableMesh(game.geom, settings.quality));
+  hud.maxTip = settings.physics.maxTipOffset;
+  hud.setElevation(settings.defaultElevation);
+
+  // Idle attract view behind the menu: racked table from the overview.
+  game.rerack();
+  game.phase = 'menu';
+  rig.setMode('overview');
+
+  if (saved && saved.inGame) {
+    hud.showMenu(false);
+    hud.showHud(true);
+    game.phase = 'aim';
+    rig.setMode('aim');
+    if (saved.snap) game.world.restore(saved.snap);
+    if (typeof saved.heading === 'number') game.heading = saved.heading;
+  }
+
+  new TableInput(view.renderer.domElement, view.camera, {
+    onAnyInput: () => sound.unlock(),
+    canAim: () => game.canAim(),
+    onAimDrag: (dx, fine, type) => game.aimDrag(dx, fine, type),
+    onAimAt: (p) => game.aimAt(p),
+    onZoom: (d) => {
+      if (game.overview) return;
+      rig.zoomBy(d * settings.zoomSensitivity);
+    },
+    pickBall: (p) => game.pickBall(p),
+    onBallDragStart: () => {},
+    onBallDrag: (id, p) => game.dragBall(id, p),
+    onBallDragEnd: () => {},
+    onKey: (e) => handleKey(e),
+  });
+
+  function handleKey(e) {
+    if (game.phase === 'menu') return false;
+    sound.unlock();
+    const k = e.key;
+    if (k === 'Escape') {
+      const paused = !document.getElementById('pause').hidden;
+      if (!document.getElementById('settings').hidden) hud.closeSettings();
+      else if (!document.getElementById('spin-editor').hidden) document.getElementById('spin-editor').hidden = true;
+      else pause(!paused);
+      return true;
+    }
+    if (!document.getElementById('pause').hidden) return false;
+    if (k === 'ArrowLeft' || k === 'ArrowRight') {
+      const step = e.shiftKey ? 0.02 : 0.2;
+      game.heading += (k === 'ArrowLeft' ? 1 : -1) * step * (Math.PI / 180);
+      return true;
+    }
+    if (k === 'ArrowUp') return rig.zoomBy(-0.05), true;
+    if (k === 'ArrowDown') return rig.zoomBy(0.05), true;
+    if (k === 'w' || k === 'W') return hud.nudgePower(0.02), true;
+    if (k === 's' || k === 'S') return hud.nudgePower(-0.02), true;
+    if (k === ' ') return game.shoot(), true;
+    if (k === 'c' || k === 'C') return game.toggleOverview(), true;
+    if (k === 'u' || k === 'U') return game.undo(), true;
+    if (k === 'r' || k === 'R') return game.phase !== 'stroke' && game.rerack(), true;
+    if (k === 'b' || k === 'B') return game.toggleTool('place'), true;
+    if (k === 'e' || k === 'E') return game.toggleTool('edit'), true;
+    return false;
+  }
+
+  let paused = false;
+  function pause(v) {
+    paused = v;
+    hud.showPause(v);
+  }
+
+  function applySettings(patch) {
+    if ('quality' in patch) view.setQuality(settings.quality);
+    if ('sfxVolume' in patch) sound.setSfxVolume(settings.sfxVolume);
+    if ('musicVolume' in patch) {
+      sound.unlock();
+      sound.setMusicVolume(settings.musicVolume);
+    }
+    if ('physics' in patch) {
+      game.applyPhysicsSettings();
+      hud.maxTip = settings.physics.maxTipOffset;
+    }
+    if ('powerSide' in patch) document.body.classList.toggle('power-left', settings.powerSide === 'left');
+    if ('showFps' in patch && !settings.showFps) hud.setFps(null);
+  }
+  applySettings({ powerSide: 1 });
+
+  window.addEventListener('resize', () => view.resize());
+  window.addEventListener('orientationchange', () => setTimeout(() => view.resize(), 200));
+
+  // Live-update support for the artifact viewer: keep the table between edits.
+  window.claude?.hot?.snapshot?.(() => ({
+    inGame: game.phase !== 'menu',
+    snap: game.world.snapshot(),
+    heading: game.heading,
+  }));
+
+  let last = performance.now();
+  let fpsT = 0;
+  let frames = 0;
+  function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    if (!paused) game.update(dt);
+    else game.rig.update(dt, game.cueBall || { x: 0, y: 0 }, game.heading, view.camera.aspect);
+    view.render();
+    if (settings.showFps) {
+      frames++;
+      fpsT += dt;
+      if (fpsT >= 0.5) {
+        hud.setFps(`${Math.round(frames / fpsT)} fps`);
+        frames = 0;
+        fpsT = 0;
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  window.__game = game;
+}
+
+if (window.claude?.hot?.ready) window.claude.hot.ready(start);
+else start(window.claude?.hot?.data ?? {});

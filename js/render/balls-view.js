@@ -1,0 +1,66 @@
+import * as THREE from 'three';
+import { ballTexture } from './textures.js';
+import { STATE } from '../physics/constants.js';
+
+/** Ball meshes driven by physics state. */
+export class BallsView {
+  constructor(scene, radius, quality) {
+    this.scene = scene;
+    this.R = radius;
+    this.meshes = new Map();
+    this.offsets = new Map();
+    const seg = quality === 'low' ? [24, 16] : [48, 32];
+    this.geo = new THREE.SphereGeometry(radius, seg[0], seg[1]);
+    this._q = new THREE.Quaternion();
+    for (let id = 0; id <= 15; id++) {
+      const mat = new THREE.MeshPhysicalMaterial({
+        map: ballTexture(id, quality === 'low' ? 512 : 1024),
+        roughness: 0.12,
+        metalness: 0,
+        clearcoat: 1,
+        clearcoatRoughness: 0.04,
+        envMapIntensity: 0.9,
+      });
+      const mesh = new THREE.Mesh(this.geo, mat);
+      mesh.castShadow = quality !== 'low';
+      mesh.receiveShadow = false;
+      mesh.name = `ball-${id}`;
+      scene.add(mesh);
+      this.meshes.set(id, mesh);
+      this.offsets.set(id, new THREE.Quaternion());
+    }
+  }
+
+  /** Give a ball a random starting orientation (purely visual). */
+  randomizeOrientation(id, rng = Math.random) {
+    const u1 = rng();
+    const u2 = rng();
+    const u3 = rng();
+    const q = new THREE.Quaternion(
+      Math.sqrt(1 - u1) * Math.sin(2 * Math.PI * u2),
+      Math.sqrt(1 - u1) * Math.cos(2 * Math.PI * u2),
+      Math.sqrt(u1) * Math.sin(2 * Math.PI * u3),
+      Math.sqrt(u1) * Math.cos(2 * Math.PI * u3)
+    );
+    this.offsets.set(id, q);
+  }
+
+  update(world) {
+    for (const b of world.balls) {
+      const mesh = this.meshes.get(b.id);
+      if (!mesh) continue;
+      if (b.state === STATE.POCKETED) {
+        mesh.visible = false;
+        continue;
+      }
+      mesh.visible = true;
+      mesh.position.set(b.x, b.z, -b.y);
+      // physics (x,y,z) → three (x, z, −y): rotation vector maps the same way
+      this._q.set(b.qx, b.qz, -b.qy, b.qw);
+      mesh.quaternion.copy(this._q).multiply(this.offsets.get(b.id));
+    }
+    for (const [id, mesh] of this.meshes) {
+      if (!world.ball(id)) mesh.visible = false;
+    }
+  }
+}

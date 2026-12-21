@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Physics Validation</title>
+<style>
+  :root { --bg:#0d1412; --panel:#151f1c; --fg:#e8e4d8; --muted:#93a39b; --ok:#5fbf8a; --bad:#e2685a; --gold:#c9a45c; color-scheme: dark; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.5 Inter, system-ui, sans-serif; padding-block:24px; padding-left:max(16px, env(safe-area-inset-left,0px)); padding-right:max(16px, env(safe-area-inset-right,0px)); }
+  main { max-width: 860px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; color: var(--gold); letter-spacing: .02em; }
+  p { color: var(--muted); margin: 0 0 20px; }
+  ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+  li { background: var(--panel); border-radius: 8px; padding: 10px 14px; display: grid; grid-template-columns: 56px 1fr; gap: 4px 12px; }
+  .tag { font-weight: 700; font-size: 12px; letter-spacing: .08em; }
+  .pass { color: var(--ok); } .fail { color: var(--bad); }
+  .name { font-weight: 600; }
+  .detail { grid-column: 2; color: var(--muted); font-variant-numeric: tabular-nums; white-space: pre-wrap; word-break: break-word; }
+  #summary { font-weight: 600; margin-bottom: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Physics validation</h1>
+  <p>Each check compares the simulator with a closed-form result or a standard pool rule. Values shown are measured from the current parameters.</p>
+  <div id="summary">Running…</div>
+  <ol id="list"></ol>
+</main>
+<script type="module">
+  import { runAll } from './js/tests/physics-tests.js';
+  const results = runAll();
+  window.__testResults = results;
+  const list = document.getElementById('list');
+  for (const r of results) {
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="tag ${r.pass ? 'pass' : 'fail'}">${r.pass ? 'PASS' : 'FAIL'}</span><span class="name"></span><span class="detail"></span>`;
+    li.querySelector('.name').textContent = r.name;
+    li.querySelector('.detail').textContent = `${r.detail}  ·  ${r.ms.toFixed(0)} ms`;
+    list.appendChild(li);
+  }
+  const passed = results.filter((r) => r.pass).length;
+  document.getElementById('summary').textContent = `${passed} / ${results.length} checks passed`;
+</script>
+</body>
+</html>

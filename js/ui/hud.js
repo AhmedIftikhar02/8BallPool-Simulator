@@ -1,0 +1,438 @@
+import { PARAM_META, DEFAULT_PARAMS } from '../physics/constants.js';
+
+const $ = (id) => document.getElementById(id);
+
+/**
+ * DOM HUD: power pull, cue-tip (spin) control, fine aim wheel, menus and
+ * settings. It reports intent through callbacks and never touches physics.
+ */
+export class Hud {
+  constructor(callbacks) {
+    this.cb = callbacks;
+    this.power = 0;
+    this.tipX = 0;
+    this.tipY = 0;
+    this.elevation = 4;
+    this.maxTip = 0.5;
+    this.fineOffset = 0;
+    this.bindPower();
+    this.bindSpin();
+    this.bindFine();
+    this.bindButtons();
+    this.drawSpin();
+    this.drawFine();
+  }
+
+  // ---------------------------------------------------------------- power
+  bindPower() {
+    const el = $('power');
+    const track = el.querySelector('.power-track');
+    let active = null;
+    const valueAt = (y) => {
+      const r = track.getBoundingClientRect();
+      return Math.max(0, Math.min(1, (y - r.top) / r.height));
+    };
+    el.addEventListener('pointerdown', (e) => {
+      if (!this.cb.canShoot()) return;
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      active = { id: e.pointerId, x0: e.clientX, y0: e.clientY, moved: false, startPower: this.power };
+      this.cb.onPowerStart();
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!active || e.pointerId !== active.id) return;
+      if (Math.abs(e.clientY - active.y0) > 6) active.moved = true;
+      const cancel = Math.abs(e.clientX - active.x0) > 90;
+      el.classList.toggle('cancel', cancel);
+      this.setPower(valueAt(e.clientY));
+      this.cb.onPowerChange(this.power, cancel);
+    });
+    const end = (e) => {
+      if (!active || e.pointerId !== active.id) return;
+      const cancel = el.classList.contains('cancel') || !active.moved || this.power < 0.015;
+      el.classList.remove('cancel');
+      if (cancel && !active.moved) this.setPower(active.startPower);
+      active = null;
+      this.cb.onPowerRelease(cancel);
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', (e) => {
+      if (active) el.classList.add('cancel');
+      end(e);
+    });
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') this.nudgePower(0.02);
+      else if (e.key === 'ArrowUp') this.nudgePower(-0.02);
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    });
+  }
+
+  nudgePower(d) {
+    this.setPower(this.power + d);
+    this.cb.onPowerChange(this.power, false);
+  }
+
+  setPower(p) {
+    this.power = Math.max(0, Math.min(1, p));
+    $('power-fill').style.height = `${(this.power * 100).toFixed(1)}%`;
+    $('power-value').textContent = Math.round(this.power * 100);
+    $('power').setAttribute('aria-valuenow', String(Math.round(this.power * 100)));
+  }
+
+  setSpeedText(t) {
+    $('power-speed').textContent = t;
+  }
+
+  // ----------------------------------------------------------------- spin
+  bindSpin() {
+    const open = () => {
+      if (!this.cb.canEditSpin()) return;
+      $('spin-editor').hidden = false;
+      this.drawSpin();
+    };
+    $('spin').addEventListener('click', open);
+    $('spin').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        open();
+      }
+    });
+    const close = () => ($('spin-editor').hidden = true);
+    $('spin-close').addEventListener('click', close);
+    $('spin-done').addEventListener('click', close);
+    $('spin-editor').addEventListener('pointerdown', (e) => {
+      if (e.target === $('spin-editor')) close();
+    });
+    $('spin-reset').addEventListener('click', () => this.setTip(0, 0));
+    $('elev').addEventListener('input', (e) => this.setElevation(parseFloat(e.target.value)));
+
+    const big = $('spin-big');
+    let dragging = false;
+    const fromEvent = (e) => {
+      const r = big.getBoundingClientRect();
+      const x = ((e.clientX - r.left) / r.width) * 2 - 1;
+      const y = -(((e.clientY - r.top) / r.height) * 2 - 1);
+      // canvas draws the ball with radius 0.9 of the half-size
+      this.setTip(x / 0.9, y / 0.9);
+    };
+    big.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      big.setPointerCapture(e.pointerId);
+      fromEvent(e);
+    });
+    big.addEventListener('pointermove', (e) => dragging && fromEvent(e));
+    big.addEventListener('pointerup', () => (dragging = false));
+    big.addEventListener('dblclick', () => this.setTip(0, 0));
+  }
+
+  setTip(x, y) {
+    const m = Math.hypot(x, y);
+    if (m > this.maxTip) {
+      x *= this.maxTip / m;
+      y *= this.maxTip / m;
+    }
+    this.tipX = x;
+    this.tipY = y;
+    this.drawSpin();
+    this.cb.onTipChange(x, y);
+  }
+
+  setElevation(deg) {
+    this.elevation = deg;
+    $('elev').value = String(deg);
+    $('elev-val').textContent = `${deg.toFixed(1).replace(/\.0$/, '')}°`;
+    this.cb.onElevationChange(deg);
+  }
+
+  /** Show the actual elevation used (may be raised to clear the rail). */
+  showElevation(actualDeg) {
+    $('elev-text').textContent = `Elevation ${actualDeg.toFixed(0)}°`;
+  }
+
+  drawSpin() {
+    for (const [id, big] of [
+      ['spin-small', false],
+      ['spin-big', true],
+    ]) {
+      const c = $(id);
+      const g = c.getContext('2d');
+      const s = c.width;
+      const r = s * 0.45;
+      g.clearRect(0, 0, s, s);
+      const grad = g.createRadialGradient(s * 0.4, s * 0.36, r * 0.1, s / 2, s / 2, r);
+      grad.addColorStop(0, '#fbf8ef');
+      grad.addColorStop(1, '#bdb7a6');
+      g.fillStyle = grad;
+      g.beginPath();
+      g.arc(s / 2, s / 2, r, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = 'rgba(0,0,0,.25)';
+      g.lineWidth = s * 0.006;
+      g.beginPath();
+      g.moveTo(s / 2 - r, s / 2);
+      g.lineTo(s / 2 + r, s / 2);
+      g.moveTo(s / 2, s / 2 - r);
+      g.lineTo(s / 2, s / 2 + r);
+      g.stroke();
+      if (big) {
+        g.setLineDash([s * 0.02, s * 0.015]);
+        g.strokeStyle = 'rgba(160,40,30,.55)';
+        g.lineWidth = s * 0.006;
+        g.beginPath();
+        g.arc(s / 2, s / 2, r * this.maxTip, 0, Math.PI * 2);
+        g.stroke();
+        g.setLineDash([]);
+        g.fillStyle = 'rgba(0,0,0,.45)';
+        g.font = `600 ${s * 0.04}px Inter, sans-serif`;
+        g.textAlign = 'center';
+        g.fillText('TOP', s / 2, s / 2 - r * 0.78);
+        g.fillText('DRAW', s / 2, s / 2 + r * 0.86);
+      }
+      const px = s / 2 + this.tipX * r;
+      const py = s / 2 - this.tipY * r;
+      g.fillStyle = '#b3262c';
+      g.beginPath();
+      g.arc(px, py, s * (big ? 0.035 : 0.07), 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = 'rgba(255,255,255,.8)';
+      g.lineWidth = s * 0.008;
+      g.stroke();
+    }
+    $('spin-text').textContent = describeTip(this.tipX, this.tipY);
+    $('sr-side').textContent = `${this.tipX >= 0 ? '+' : '−'}${Math.abs(this.tipX).toFixed(2)} R`;
+    $('sr-height').textContent = `${this.tipY >= 0 ? '+' : '−'}${Math.abs(this.tipY).toFixed(2)} R`;
+  }
+
+  // ------------------------------------------------------------- fine aim
+  bindFine() {
+    const el = $('fine');
+    let last = null;
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      last = e.clientX;
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (last === null) return;
+      const dx = e.clientX - last;
+      last = e.clientX;
+      this.fineOffset += dx;
+      this.drawFine();
+      this.cb.onFineAim(dx);
+    });
+    const end = () => (last = null);
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+  }
+
+  drawFine() {
+    const c = $('fine-canvas');
+    const g = c.getContext('2d');
+    const w = c.width;
+    const h = c.height;
+    g.clearRect(0, 0, w, h);
+    const spacing = 12;
+    const off = ((this.fineOffset * 2) % spacing + spacing) % spacing;
+    for (let x = -spacing; x < w + spacing; x += spacing) {
+      const xx = x + off;
+      const d = Math.abs(xx - w / 2) / (w / 2);
+      g.strokeStyle = `rgba(232,222,196,${0.5 * (1 - d * d)})`;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(xx, h * 0.28);
+      g.lineTo(xx, h * 0.72);
+      g.stroke();
+    }
+    g.fillStyle = '#c9a45c';
+    g.fillRect(w / 2 - 1.5, h * 0.15, 3, h * 0.7);
+  }
+
+  // -------------------------------------------------------------- buttons
+  bindButtons() {
+    const on = (id, fn) => $(id).addEventListener('click', fn);
+    on('btn-pause', () => this.cb.onPause());
+    on('btn-rerack', () => this.cb.onRerack());
+    on('btn-undo', () => this.cb.onUndo());
+    on('btn-place', () => this.cb.onTogglePlace());
+    on('btn-edit', () => this.cb.onToggleEdit());
+    on('btn-camera', () => this.cb.onToggleCamera());
+    on('menu-practice', () => this.cb.onStartPractice());
+    on('menu-settings', () => this.openSettings());
+    on('pause-resume', () => this.cb.onResume());
+    on('pause-settings', () => this.openSettings());
+    on('pause-menu', () => this.cb.onMainMenu());
+    on('settings-close', () => this.closeSettings());
+    on('settings-done', () => this.closeSettings());
+    on('rotate-dismiss', () => document.body.classList.add('allow-portrait'));
+    document.querySelectorAll('.tab').forEach((t) =>
+      t.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach((x) => x.setAttribute('aria-selected', String(x === t)));
+        this.renderSettings(t.dataset.tab);
+      })
+    );
+  }
+
+  setPressed(id, v) {
+    $(id).setAttribute('aria-pressed', String(!!v));
+  }
+
+  showHud(v) {
+    $('hud').hidden = !v;
+  }
+
+  showMenu(v) {
+    $('menu').hidden = !v;
+  }
+
+  showPause(v) {
+    $('pause').hidden = !v;
+  }
+
+  setHint(t) {
+    $('hint').textContent = t || '';
+  }
+
+  toast(text, ms = 1800) {
+    const el = $('toast');
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(this._toastT);
+    this._toastT = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  setFps(text) {
+    const el = $('fps');
+    el.hidden = text === null;
+    if (text !== null) el.textContent = text;
+  }
+
+  // ------------------------------------------------------------- settings
+  openSettings() {
+    $('settings').hidden = false;
+    const sel = document.querySelector('.tab[aria-selected="true"]');
+    this.renderSettings(sel ? sel.dataset.tab : 'graphics');
+  }
+
+  closeSettings() {
+    $('settings').hidden = true;
+    this.cb.onSettingsClosed();
+  }
+
+  renderSettings(tab) {
+    const s = this.cb.getSettings();
+    const body = $('settings-body');
+    body.innerHTML = '';
+    const set = (patch) => this.cb.onSettingsChange(patch);
+
+    const seg = (label, key, options) => {
+      const row = el('div', 'row');
+      row.append(el('label', '', label));
+      const g = el('div', 'seg');
+      for (const [val, text] of options) {
+        const b = el('button', '', text);
+        b.type = 'button';
+        b.setAttribute('aria-pressed', String(s[key] === val));
+        b.addEventListener('click', () => {
+          set({ [key]: val });
+          this.renderSettings(tab);
+        });
+        g.append(b);
+      }
+      row.append(g);
+      body.append(row);
+    };
+    const range = (label, value, min, max, step, fmt, onInput, id) => {
+      const row = el('div', 'row');
+      const lab = el('label', '', label);
+      lab.htmlFor = id;
+      const val = el('span', 'val', fmt(value));
+      const inp = el('input');
+      inp.type = 'range';
+      inp.id = id;
+      Object.assign(inp, { min, max, step, value });
+      inp.addEventListener('input', () => {
+        const v = parseFloat(inp.value);
+        val.textContent = fmt(v);
+        onInput(v);
+      });
+      row.append(lab, val, inp);
+      body.append(row);
+    };
+    const pct = (v) => `${Math.round(v * 100)}%`;
+    const mult = (v) => `${v.toFixed(2)}×`;
+
+    if (tab === 'graphics') {
+      seg('Graphics quality', 'quality', [
+        ['low', 'Low'],
+        ['medium', 'Medium'],
+        ['high', 'High'],
+      ]);
+      body.append(el('p', 'note', 'Low turns off shadows and lowers resolution for older phones.'));
+      seg('Frame rate counter', 'showFps', [
+        [false, 'Off'],
+        [true, 'On'],
+      ]);
+      seg('Shot speed readout', 'showShotSpeed', [
+        [true, 'On'],
+        [false, 'Off'],
+      ]);
+    } else if (tab === 'audio') {
+      range('Sound effects', s.sfxVolume, 0, 1, 0.05, pct, (v) => set({ sfxVolume: v }), 'set-sfx');
+      range('Music', s.musicVolume, 0, 1, 0.05, pct, (v) => set({ musicVolume: v }), 'set-music');
+    } else if (tab === 'controls') {
+      range('Aim sensitivity (drag on table)', s.aimSensitivity, 0.25, 2.5, 0.05, mult, (v) => set({ aimSensitivity: v }), 'set-aim');
+      range('Fine aim sensitivity', s.fineAimSensitivity, 0.25, 3, 0.05, mult, (v) => set({ fineAimSensitivity: v }), 'set-fine');
+      range('Camera zoom sensitivity', s.zoomSensitivity, 0.25, 2.5, 0.05, mult, (v) => set({ zoomSensitivity: v }), 'set-zoom');
+      seg('Camera after the shot', 'afterShotCamera', [
+        ['stay', 'Stay'],
+        ['overview', 'Table view'],
+      ]);
+      seg('Power control side', 'powerSide', [
+        ['right', 'Right'],
+        ['left', 'Left'],
+      ]);
+      range('Default cue elevation', s.defaultElevation, 0, 15, 0.5, (v) => `${v}°`, (v) => set({ defaultElevation: v }), 'set-elev');
+      body.append(
+        el(
+          'p',
+          'note',
+          'Mouse: drag the table to aim, scroll to zoom, double-click a spot to aim at it. Keys: ← → aim (Shift = fine), W / S power, Space shoot, C table view, U repeat shot, R re-rack, Esc pause. Touch: drag to aim, pinch to zoom, double-tap to aim at a spot.'
+        )
+      );
+    } else if (tab === 'physics') {
+      body.append(el('p', 'note', 'Starting values come from published billiards research (see the validation page). Adjust them to match a table you play on, for example how far a rolling ball travels or how lively the cushions are.'));
+      for (const m of PARAM_META) {
+        const v = s.physics[m.key];
+        const digits = m.step < 0.001 ? 4 : m.step < 0.01 ? 3 : 2;
+        range(`${m.label}${m.unit ? ` (${m.unit})` : ''}`, v, m.min, m.max, m.step, (x) => x.toFixed(digits), (x) => set({ physics: { ...this.cb.getSettings().physics, [m.key]: x } }), `phys-${m.key}`);
+      }
+      const reset = el('button', 'btn', 'Reset physics to defaults');
+      reset.type = 'button';
+      reset.style.justifyContent = 'center';
+      reset.addEventListener('click', () => {
+        set({ physics: { ...DEFAULT_PARAMS } });
+        this.renderSettings('physics');
+      });
+      body.append(reset);
+    }
+  }
+}
+
+function el(tag, cls = '', text = '') {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+function describeTip(x, y) {
+  if (Math.hypot(x, y) < 0.04) return 'Centre';
+  const parts = [];
+  if (y > 0.04) parts.push(`Top ${y.toFixed(2)}`);
+  if (y < -0.04) parts.push(`Draw ${(-y).toFixed(2)}`);
+  if (x > 0.04) parts.push(`Right ${x.toFixed(2)}`);
+  if (x < -0.04) parts.push(`Left ${(-x).toFixed(2)}`);
+  return parts.join(' · ');
+}

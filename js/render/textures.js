@@ -1,0 +1,184 @@
+import * as THREE from 'three';
+
+/**
+ * Procedural textures drawn on canvases, so the game needs no image downloads.
+ */
+
+export const BALL_COLORS = {
+  1: '#f2b705',
+  2: '#1d3f9e',
+  3: '#c8201e',
+  4: '#4b2477',
+  5: '#ec6a12',
+  6: '#0f6b3a',
+  7: '#6e1414',
+  8: '#121212',
+};
+
+function canvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+function seeded(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+/** Equirectangular texture for a numbered ball. */
+export function ballTexture(num, size = 1024) {
+  const w = size;
+  const h = size / 2;
+  const c = canvas(w, h);
+  const g = c.getContext('2d');
+  const ivory = '#f4f1e6';
+  const pxPerRad = w / (2 * Math.PI);
+
+  if (num === 0) {
+    g.fillStyle = ivory;
+    g.fillRect(0, 0, w, h);
+    // Six red measle dots (like a pro cue ball) make spin readable.
+    const dots = [
+      [0, 0],
+      [Math.PI / 2, 0],
+      [Math.PI, 0],
+      [-Math.PI / 2, 0],
+      [0, Math.PI / 2],
+      [0, -Math.PI / 2],
+    ];
+    g.fillStyle = '#b3262c';
+    for (const [lon, lat] of dots) {
+      const x = ((lon + Math.PI) / (2 * Math.PI)) * w;
+      const y = ((Math.PI / 2 - lat) / Math.PI) * h;
+      if (Math.abs(lat) > 1.5) {
+        g.fillRect(0, lat > 0 ? 0 : h - 7, w, 7);
+      } else {
+        g.beginPath();
+        g.ellipse(x, y, 0.09 * pxPerRad, 0.09 * pxPerRad, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  } else {
+    const col = BALL_COLORS[num > 8 ? num - 8 : num];
+    const stripe = num > 8;
+    g.fillStyle = stripe ? ivory : col;
+    g.fillRect(0, 0, w, h);
+    if (stripe) {
+      const band = 0.58 * pxPerRad; // stripe half-height (latitude ≈ ±33°)
+      g.fillStyle = col;
+      g.fillRect(0, h / 2 - band, w, band * 2);
+    }
+    // Two number circles, opposite sides on the equator.
+    for (const u of [0.25, 0.75]) {
+      const x = u * w;
+      const y = h / 2;
+      const r = 0.36 * pxPerRad;
+      g.fillStyle = ivory;
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#141414';
+      g.font = `700 ${Math.round(r * (num > 9 ? 1.05 : 1.25))}px "Helvetica Neue", Arial, sans-serif`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(String(num), x, y + r * 0.06);
+      if (num === 6 || num === 9) {
+        g.fillRect(x - r * 0.3, y + r * 0.55, r * 0.6, r * 0.08);
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/** Fine woven-cloth noise, tiled across the bed. */
+export function clothTexture(base = '#1c6b47') {
+  const s = 256;
+  const c = canvas(s, s);
+  const g = c.getContext('2d');
+  g.fillStyle = base;
+  g.fillRect(0, 0, s, s);
+  const img = g.getImageData(0, 0, s, s);
+  const rnd = seeded(11);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const n = (rnd() - 0.5) * 14;
+    img.data[i] = Math.max(0, Math.min(255, img.data[i] + n));
+    img.data[i + 1] = Math.max(0, Math.min(255, img.data[i + 1] + n * 1.2));
+    img.data[i + 2] = Math.max(0, Math.min(255, img.data[i + 2] + n));
+  }
+  g.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/** Walnut-like wood grain. */
+export function woodTexture(base = '#3b2215', seed = 5, w = 1024, h = 256) {
+  const c = canvas(w, h);
+  const g = c.getContext('2d');
+  g.fillStyle = base;
+  g.fillRect(0, 0, w, h);
+  const rnd = seeded(seed);
+  for (let i = 0; i < 140; i++) {
+    const y = rnd() * h;
+    const amp = 2 + rnd() * 6;
+    const freq = 0.002 + rnd() * 0.01;
+    const phase = rnd() * 10;
+    const light = rnd() < 0.5;
+    g.strokeStyle = light ? `rgba(255,214,170,${0.03 + rnd() * 0.05})` : `rgba(10,4,0,${0.08 + rnd() * 0.12})`;
+    g.lineWidth = 0.6 + rnd() * 2.2;
+    g.beginPath();
+    for (let x = 0; x <= w; x += 8) {
+      const yy = y + Math.sin(x * freq + phase) * amp + Math.sin(x * freq * 3.1) * amp * 0.3;
+      if (x === 0) g.moveTo(x, yy);
+      else g.lineTo(x, yy);
+    }
+    g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/** Dark plank floor. */
+export function floorTexture() {
+  const w = 1024;
+  const h = 1024;
+  const c = canvas(w, h);
+  const g = c.getContext('2d');
+  const rnd = seeded(21);
+  const plank = h / 8;
+  for (let i = 0; i < 8; i++) {
+    const shade = 18 + Math.floor(rnd() * 10);
+    g.fillStyle = `rgb(${shade + 10},${shade + 4},${shade})`;
+    g.fillRect(0, i * plank, w, plank);
+    for (let k = 0; k < 30; k++) {
+      g.strokeStyle = `rgba(0,0,0,${0.08 + rnd() * 0.1})`;
+      g.lineWidth = 1;
+      const y = i * plank + rnd() * plank;
+      g.beginPath();
+      g.moveTo(0, y);
+      g.bezierCurveTo(w * 0.3, y + rnd() * 6 - 3, w * 0.6, y + rnd() * 6 - 3, w, y + rnd() * 4 - 2);
+      g.stroke();
+    }
+    g.fillStyle = 'rgba(0,0,0,0.55)';
+    g.fillRect(0, i * plank, w, 2);
+    const seam = rnd() * w;
+    g.fillRect(seam, i * plank, 2, plank);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}

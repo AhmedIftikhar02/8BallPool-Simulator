@@ -1,0 +1,166 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { floorTexture } from './textures.js';
+
+export const QUALITY = {
+  low: { pixelRatio: 1, shadows: false, shadowSize: 512, antialias: false },
+  medium: { pixelRatio: 1.5, shadows: true, shadowSize: 1024, antialias: true },
+  high: { pixelRatio: 2, shadows: true, shadowSize: 2048, antialias: true },
+};
+
+/**
+ * Renderer, lounge environment and lighting. The room is intentionally
+ * dark and quiet so the lit table stays the focus.
+ */
+export class SceneView {
+  constructor(container, quality = 'high') {
+    this.container = container;
+    this.qualityName = quality;
+    const q = QUALITY[quality];
+    this.renderer = new THREE.WebGLRenderer({ antialias: q.antialias, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.shadowMap.enabled = q.shadows;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x0b0d0c);
+    this.scene.fog = new THREE.Fog(0x0b0d0c, 6, 14);
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    this.camera = new THREE.PerspectiveCamera(42, 1, 0.01, 40);
+    this.buildRoom();
+    this.buildLights(q);
+    this.resize();
+  }
+
+  buildRoom() {
+    const floorY = -0.775;
+    const ftex = floorTexture();
+    ftex.repeat.set(4, 4);
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(16, 16),
+      new THREE.MeshStandardMaterial({ map: ftex, roughness: 0.7, metalness: 0, envMapIntensity: 0.15 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = floorY;
+    floor.receiveShadow = true;
+    this.scene.add(floor);
+
+    // Walls with low wainscot panels
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x1f2624, roughness: 0.95, envMapIntensity: 0.12 });
+    const panelMat = new THREE.MeshStandardMaterial({ color: 0x1d130d, roughness: 0.6, envMapIntensity: 0.15 });
+    const roomW = 9;
+    const roomD = 7;
+    const h = 3.2;
+    const walls = [
+      [0, -roomD / 2, 0],
+      [0, roomD / 2, Math.PI],
+      [-roomW / 2, 0, Math.PI / 2],
+      [roomW / 2, 0, -Math.PI / 2],
+    ];
+    for (const [x, z, ry] of walls) {
+      const len = Math.abs(ry) === Math.PI / 2 ? roomD : roomW;
+      const wall = new THREE.Mesh(new THREE.PlaneGeometry(len, h), wallMat);
+      wall.position.set(x, floorY + h / 2, z);
+      wall.rotation.y = ry;
+      this.scene.add(wall);
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(len, 1.0), panelMat);
+      panel.position.set(x, floorY + 0.5, z);
+      panel.rotation.y = ry;
+      panel.translateZ(0.01);
+      this.scene.add(panel);
+      // warm wall sconces for depth
+      for (const k of [-1, 1]) {
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffcf8a }));
+        lamp.position.set(x, floorY + 1.9, z);
+        lamp.rotation.y = ry;
+        lamp.translateX(k * len * 0.3);
+        lamp.translateZ(0.08);
+        this.scene.add(lamp);
+      }
+    }
+  }
+
+  buildLights(q) {
+    this.scene.add(new THREE.HemisphereLight(0xcfd6ff, 0x1a120c, 0.35));
+
+    // Rectangular billiard lamp above the table
+    const lampY = 0.95;
+    const shade = new THREE.Mesh(
+      new THREE.BoxGeometry(1.9, 0.09, 0.42),
+      new THREE.MeshStandardMaterial({ color: 0x111312, roughness: 0.45, metalness: 0.6 })
+    );
+    shade.position.y = lampY + 0.05;
+    this.scene.add(shade);
+    const diffuser = new THREE.Mesh(new THREE.PlaneGeometry(1.84, 0.36), new THREE.MeshBasicMaterial({ color: 0xfff3dc }));
+    diffuser.rotation.x = Math.PI / 2;
+    diffuser.position.y = lampY + 0.004;
+    this.scene.add(diffuser);
+    const rodMat = new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.8, roughness: 0.4 });
+    for (const x of [-0.8, 0.8]) {
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 1.5), rodMat);
+      rod.position.set(x, lampY + 0.8, 0);
+      this.scene.add(rod);
+    }
+
+    this.spots = [];
+    const xs = [-0.75, 0, 0.75];
+    xs.forEach((x, i) => {
+      const s = new THREE.SpotLight(0xfff1dd, 9, 4, Math.PI / 3.2, 0.75, 1.6);
+      s.position.set(x, lampY, 0);
+      s.target.position.set(x, 0, 0);
+      // Only the centre light casts shadows on lower settings.
+      s.castShadow = q.shadows && (i === 1 || q.shadowSize >= 2048);
+      s.shadow.mapSize.set(q.shadowSize, q.shadowSize);
+      s.shadow.bias = -0.0002;
+      s.shadow.normalBias = 0.01;
+      s.shadow.radius = 4;
+      s.shadow.camera.near = 0.3;
+      s.shadow.camera.far = 3;
+      this.scene.add(s, s.target);
+      this.spots.push(s);
+    });
+  }
+
+  setQuality(name) {
+    // Pixel ratio and shadows can change live; antialias needs a reload.
+    this.qualityName = name;
+    const q = QUALITY[name];
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
+    this.renderer.shadowMap.enabled = q.shadows;
+    this.spots.forEach((s, i) => {
+      s.castShadow = q.shadows && (i === 1 || q.shadowSize >= 2048);
+      s.shadow.mapSize.set(q.shadowSize, q.shadowSize);
+      if (s.shadow.map) {
+        s.shadow.map.dispose();
+        s.shadow.map = null;
+      }
+    });
+    this.scene.traverse((o) => {
+      if (o.material) o.material.needsUpdate = true;
+    });
+    this.resize();
+  }
+
+  resize() {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+    this.camera.aspect = w / h;
+    // Keep the table framed on narrow screens by widening the vertical FOV.
+    this.camera.fov = this.camera.aspect < 1.3 ? 52 : 42;
+    this.camera.updateProjectionMatrix();
+  }
+
+  render() {
+    this.renderer.render(this.scene, this.camera);
+  }
+}
