@@ -216,9 +216,9 @@ export class SceneView {
    * keeps the sharpest picture the device can hold at a steady frame rate.
    * Returns a description of the change, or false.
    */
-  adapt(fps, target) {
+  adapt(fps, target, cpuBound = false) {
     const pr = this.renderer.getPixelRatio();
-    if (fps < target * 0.88 && pr > this.minPixelRatio + 0.01) {
+    if (fps < target * 0.88 && !cpuBound && pr > this.minPixelRatio + 0.01) {
       const next = Math.max(this.minPixelRatio, pr - (fps < target * 0.7 ? 0.25 : 0.125));
       this.renderer.setPixelRatio(next);
       this.resize();

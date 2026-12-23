@@ -14,10 +14,20 @@ export class BallsView {
     const seg = quality === 'low' ? [24, 16] : IS_MOBILE ? [40, 28] : [48, 32];
     this.geo = new THREE.SphereGeometry(radius, seg[0], seg[1]);
     this._q = new THREE.Quaternion();
-    this.shadows = new Map();
     this.shadowGeo = new THREE.PlaneGeometry(radius * 2.7, radius * 2.7);
     this.shadowGeo.rotateX(-Math.PI / 2);
     this.shadowMat = new THREE.MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, depthWrite: false });
+    // Contact occlusion: the dark spot where a ball sits on the cloth.
+    // One instanced draw for all 16 instead of 16 draw calls.
+    this.shadowMesh = new THREE.InstancedMesh(this.shadowGeo, this.shadowMat, 16);
+    this.shadowMesh.name = 'contact-shadows';
+    this.shadowMesh.renderOrder = 1;
+    this.shadowMesh.frustumCulled = false;
+    this.shadowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this._m = new THREE.Matrix4();
+    this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < 16; i++) this.shadowMesh.setMatrixAt(i, this._zero);
+    scene.add(this.shadowMesh);
     for (let id = 0; id <= 15; id++) {
       // Phenolic resin: a glossy coat over a slightly softer base colour.
       const mat = new THREE.MeshPhysicalMaterial({
@@ -35,12 +45,6 @@ export class BallsView {
       scene.add(mesh);
       this.meshes.set(id, mesh);
       this.offsets.set(id, new THREE.Quaternion());
-      // Contact occlusion: the dark spot where a ball sits on the cloth.
-      const shadow = new THREE.Mesh(this.shadowGeo, this.shadowMat);
-      shadow.name = `contact-${id}`;
-      shadow.renderOrder = 1;
-      scene.add(shadow);
-      this.shadows.set(id, shadow);
     }
   }
 
@@ -59,28 +63,22 @@ export class BallsView {
   }
 
   update(world) {
-    for (const b of world.balls) {
-      const mesh = this.meshes.get(b.id);
-      if (!mesh) continue;
-      const shadow = this.shadows.get(b.id);
-      if (b.state === STATE.POCKETED) {
+    const inst = this.shadowMesh;
+    for (const [id, mesh] of this.meshes) {
+      const b = world.ball(id);
+      if (!b || b.state === STATE.POCKETED) {
         mesh.visible = false;
-        shadow.visible = false;
+        inst.setMatrixAt(id, this._zero);
         continue;
       }
       mesh.visible = true;
-      shadow.visible = b.state !== STATE.FALLING;
-      shadow.position.set(b.x, 0.0006, -b.y);
+      if (b.state === STATE.FALLING) inst.setMatrixAt(id, this._zero);
+      else inst.setMatrixAt(id, this._m.makeTranslation(b.x, 0.0006, -b.y));
       mesh.position.set(b.x, b.z, -b.y);
       // physics (x,y,z) → three (x, z, −y): rotation vector maps the same way
       this._q.set(b.qx, b.qz, -b.qy, b.qw);
-      mesh.quaternion.copy(this._q).multiply(this.offsets.get(b.id));
+      mesh.quaternion.copy(this._q).multiply(this.offsets.get(id));
     }
-    for (const [id, mesh] of this.meshes) {
-      if (!world.ball(id)) {
-        mesh.visible = false;
-        this.shadows.get(id).visible = false;
-      }
-    }
+    inst.instanceMatrix.needsUpdate = true;
   }
 }

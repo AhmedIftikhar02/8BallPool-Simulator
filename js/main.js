@@ -12,6 +12,7 @@ import { loadSettings, saveSettings } from './game/settings.js';
 import { BALL } from './physics/constants.js';
 import * as THREE from 'three';
 import { IS_MOBILE } from './render/device.js';
+import { mergeStaticMeshes } from './render/merge-static.js';
 import { lockLandscape, landscapeHeld } from './ui/orientation.js';
 
 function start(saved = {}) {
@@ -89,6 +90,9 @@ function start(saved = {}) {
   const rig = new CameraRig(view.camera);
   game = new GameController({ view, balls, cue, aimLine, rig, hud, sound, settings });
   view.scene.add(buildTableMesh(game.geom, settings.quality));
+  // ~100 static table/room meshes → one per material (same picture, far fewer draw calls).
+  const merged = mergeStaticMeshes(view.scene, ['ball-', 'contact-', 'cue', 'aim-line']);
+  console.info(`Static meshes merged: ${merged.before} → ${merged.after}`);
   view.bakeEnvironment(['ball-', 'contact-', 'cue', 'aim-line']);
 
   // Gold ring on the rail marking the pocket called for the 8-ball.
@@ -161,7 +165,6 @@ function start(saved = {}) {
     window.addEventListener('pointerup', () => {
       if (!landscapeHeld()) lockLandscape();
     }, true);
-    lockLandscape();
   }
 
   function handleKey(e) {
@@ -265,7 +268,7 @@ function start(saved = {}) {
   let refreshHz = 60;
   const vsyncSamples = [];
   let lastTick = performance.now();
-  let tickCount = 0;
+  let lastFrameAt = 0;
   function frameDivisor() {
     const cap = settings.frameCap || 0;
     if (!cap) return 1;
@@ -293,29 +296,70 @@ function start(saved = {}) {
     const fps = perfFrames / perfT;
     perfT = 0;
     perfFrames = 0;
-    const what = view.adapt(fps, targetFps());
+    // When the main thread already uses most of the frame budget, a lower
+    // resolution cannot help (it only blurs the picture): keep it sharp.
+    const cpuBound = cpuMs > 0.75 * (1000 / targetFps());
+    const what = view.adapt(fps, targetFps(), cpuBound);
     if (what) {
       perfGrace = 1;
       console.info(`Auto quality: ${Math.round(fps)} fps → ${what}`);
     }
   }
 
-  let lastSceneSig = '';
-  let lastCamSig = '';
+  // Change detection without building strings each frame (no garbage, so
+  // no garbage-collection pauses on phones).
+  const SIG_EPS = 1e-5;
+  const sceneSig = new Float64Array(8 + 16 * 3);
+  const lastScene = new Float64Array(sceneSig.length).fill(NaN);
+  const camSig = new Float64Array(7);
+  const lastCam = new Float64Array(7).fill(NaN);
+  let lastPhase = '';
   let dirtyUntil = performance.now() + 1500;
   const markDirty = () => (dirtyUntil = performance.now() + 400);
   for (const ev of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'resize']) window.addEventListener(ev, markDirty, { passive: true });
   view.renderer.shadowMap.autoUpdate = false;
-  function sceneSignature() {
-    const parts = [game.phase, game.heading.toFixed(5), hud.power.toFixed(3), game.pulling ? 1 : 0, hud.tipX.toFixed(3), hud.tipY.toFixed(3), game.elevation.toFixed(4)];
-    if (game.world.isMoving() || game.phase !== 'aim') parts.push(performance.now());
-    for (const b of game.world.balls) parts.push(b.state, b.x.toFixed(5), b.y.toFixed(5));
-    return parts.join('|');
+  function changed(cur, prev) {
+    let diff = false;
+    for (let i = 0; i < cur.length; i++) {
+      if (!(Math.abs(cur[i] - prev[i]) <= SIG_EPS)) diff = true;
+      prev[i] = cur[i];
+    }
+    return diff;
   }
-  function cameraSignature() {
+  function sceneChangedNow() {
+    let k = 0;
+    sceneSig[k++] = game.heading;
+    sceneSig[k++] = hud.power;
+    sceneSig[k++] = game.pulling ? 1 : 0;
+    sceneSig[k++] = hud.tipX;
+    sceneSig[k++] = hud.tipY;
+    sceneSig[k++] = game.elevation;
+    sceneSig[k++] = 0;
+    sceneSig[k++] = 0;
+    const balls = game.world.balls;
+    for (let i = 0; i < 16; i++) {
+      const b = balls[i];
+      sceneSig[k++] = b ? b.state : -1;
+      sceneSig[k++] = b ? b.x : 0;
+      sceneSig[k++] = b ? b.y : 0;
+    }
+    const phaseChanged = game.phase !== lastPhase;
+    lastPhase = game.phase;
+    const diff = changed(sceneSig, lastScene);
+    return diff || phaseChanged || game.world.isMoving() || game.phase !== 'aim';
+  }
+  function cameraChangedNow() {
     const c = view.camera;
-    return [c.position.x, c.position.y, c.position.z, c.quaternion.x, c.quaternion.y, c.quaternion.z, c.aspect].map((v) => v.toFixed(5)).join('|');
+    camSig[0] = c.position.x;
+    camSig[1] = c.position.y;
+    camSig[2] = c.position.z;
+    camSig[3] = c.quaternion.x;
+    camSig[4] = c.quaternion.y;
+    camSig[5] = c.quaternion.z;
+    camSig[6] = c.aspect;
+    return changed(camSig, lastCam);
   }
+  let cpuMs = 0; // smoothed main-thread time per drawn frame (update + render submit)
   function frame(now) {
     requestAnimationFrame(frame);
     const tick = now - lastTick;
@@ -332,23 +376,27 @@ function start(saved = {}) {
         vsyncSamples.length = 0;
       }
     }
-    if (++tickCount % frameDivisor() !== 0) return;
+    // Time-based (not tick-counting): a slow frame that delays the next
+    // vsync callback must not push the following frame out by a whole
+    // extra vsync, which is what made 60 fps on 120 Hz feel uneven.
+    const div = frameDivisor();
+    if (div > 1 && now - lastFrameAt < (div - 0.5) * (1000 / refreshHz)) return;
+    lastFrameAt = now;
     const rawDt = (now - last) / 1000;
     const dt = Math.min(0.1, rawDt);
     last = now;
+    const t0 = performance.now();
     if (!paused) game.update(dt);
     else game.rig.update(dt, game.cueBall || { x: 0, y: 0 }, game.heading, view.camera.aspect);
     // Draw only when something on screen changed. An idle table stops
     // costing GPU time, so phones stay cool and do not throttle.
-    const sceneSig = sceneSignature();
-    const camSig = cameraSignature();
-    const sceneChanged = sceneSig !== lastSceneSig;
-    if (sceneChanged || camSig !== lastCamSig || now < dirtyUntil) {
+    const sceneChanged = sceneChangedNow();
+    const camChanged = cameraChangedNow();
+    if (sceneChanged || camChanged || now < dirtyUntil) {
       // shadows only move when objects move, not when the camera does
       view.renderer.shadowMap.needsUpdate = sceneChanged || now < dirtyUntil;
       view.render();
-      lastSceneSig = sceneSig;
-      lastCamSig = camSig;
+      cpuMs += (performance.now() - t0 - cpuMs) * 0.1;
       watchPerformance(rawDt);
     } else {
       perfT = 0;
@@ -358,7 +406,7 @@ function start(saved = {}) {
       frames++;
       fpsT += dt;
       if (fpsT >= 0.5) {
-        hud.setFps(`${Math.round(frames / fpsT)} fps · ${view.renderer.getPixelRatio().toFixed(2)}× · ${refreshHz} Hz`);
+        hud.setFps(`${Math.round(frames / fpsT)} fps · ${view.renderer.getPixelRatio().toFixed(2)}× · ${refreshHz} Hz · cpu ${cpuMs.toFixed(1)} ms`);
         frames = 0;
         fpsT = 0;
       }
