@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ballTexture, contactShadowTexture } from './textures.js';
 import { STATE } from '../physics/constants.js';
+import { IS_MOBILE, MAX_TEX } from './device.js';
 
 /** Ball meshes driven by physics state. */
 export class BallsView {
@@ -9,7 +10,8 @@ export class BallsView {
     this.R = radius;
     this.meshes = new Map();
     this.offsets = new Map();
-    const seg = quality === 'low' ? [24, 16] : [48, 32];
+    // Balls are small on a phone screen: 40×28 is visually identical there.
+    const seg = quality === 'low' ? [24, 16] : IS_MOBILE ? [40, 28] : [48, 32];
     this.geo = new THREE.SphereGeometry(radius, seg[0], seg[1]);
     this._q = new THREE.Quaternion();
     this.shadows = new Map();
@@ -19,7 +21,7 @@ export class BallsView {
     for (let id = 0; id <= 15; id++) {
       // Phenolic resin: a glossy coat over a slightly softer base colour.
       const mat = new THREE.MeshPhysicalMaterial({
-        map: ballTexture(id, quality === 'high' ? 2048 : quality === 'low' ? 512 : 1024),
+        map: ballTexture(id, Math.min(MAX_TEX, quality === 'high' ? 2048 : quality === 'low' ? 512 : 1024)),
         roughness: 0.28,
         metalness: 0,
         clearcoat: 1,

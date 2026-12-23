@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ANISO } from './device.js';
 
 /**
  * Procedural PBR map sets (albedo + roughness + normal) generated on the
@@ -84,7 +85,7 @@ function makeCanvas(w, h) {
 function toTexture(canvas, srgb, repeat) {
   const t = new THREE.CanvasTexture(canvas);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 8;
+  t.anisotropy = ANISO;
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) t.repeat.set(repeat[0], repeat[1]);
   return t;

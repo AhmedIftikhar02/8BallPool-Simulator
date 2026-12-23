@@ -15,6 +15,7 @@ export const DEFAULT_SETTINGS = {
   showShotSpeed: true,
   turnHandover: true, // hide the table between players in a local match
   showFps: false,
+  frameCap: 0, // fps limit: 0 = display refresh rate; phones default to 60
   defaultElevation: 4, // degrees
   physics: { ...DEFAULT_PARAMS },
 };
@@ -28,10 +29,16 @@ export function loadSettings() {
   }
   const s = { ...DEFAULT_SETTINGS, ...(stored || {}) };
   s.physics = { ...DEFAULT_PARAMS, ...((stored && stored.physics) || {}) };
+  if (!stored || !('frameCap' in stored)) {
+    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    s.frameCap = coarse || window.Capacitor ? 60 : 0;
+  }
   if (!stored) {
     // Sensible first-run default for phones and small tablets.
     const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-    if (coarse) s.quality = 'medium';
+    // The mobile render path (see render/device.js) keeps High smooth on
+    // phones; adaptive resolution handles slower devices.
+    if (coarse) s.quality = 'high';
   }
   return s;
 }

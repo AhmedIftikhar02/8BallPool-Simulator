@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ANISO } from './device.js';
 
 /**
  * Procedural textures drawn on canvases, so the game needs no image downloads.
@@ -94,7 +95,7 @@ export function ballTexture(num, size = 1024) {
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = ANISO;
   return tex;
 }
 
@@ -117,7 +118,7 @@ export function clothTexture(base = '#1c6b47') {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 8;
+  tex.anisotropy = ANISO;
   return tex;
 }
 
@@ -174,7 +175,7 @@ export function clothNormalMap(size = 256) {
   g.putImageData(out, 0, 0);
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 8;
+  tex.anisotropy = ANISO;
   return tex;
 }
 
@@ -232,7 +233,7 @@ export function woodTexture(base = '#3b2215', seed = 5, w = 1024, h = 256) {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 8;
+  tex.anisotropy = ANISO;
   return tex;
 }
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { woodMaps, linenWrapMaps } from './pbr.js';
+import { IS_MOBILE } from './device.js';
 
 const CUE_LENGTH = 1.47; // 58 in
 
@@ -38,7 +39,7 @@ export class CueView {
       [1.34, CUE_LENGTH, 0.0139, 0.0145, new THREE.MeshPhysicalMaterial({ ...ebony, roughness: 1, clearcoat: 0.9, clearcoatRoughness: 0.08 })], // butt
     ];
     for (const [y0, y1, r0, r1, mat] of parts) {
-      const geo = new THREE.CylinderGeometry(r1, r0, y1 - y0, 40, 1, false);
+      const geo = new THREE.CylinderGeometry(r1, r0, y1 - y0, IS_MOBILE ? 24 : 40, 1, false);
       geo.translate(0, (y0 + y1) / 2, 0);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = true;

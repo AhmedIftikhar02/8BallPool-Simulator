@@ -11,6 +11,8 @@ import { GameController } from './game/controller.js';
 import { loadSettings, saveSettings } from './game/settings.js';
 import { BALL } from './physics/constants.js';
 import * as THREE from 'three';
+import { IS_MOBILE } from './render/device.js';
+import { lockLandscape, landscapeHeld } from './ui/orientation.js';
 
 function start(saved = {}) {
   const settings = loadSettings();
@@ -153,6 +155,15 @@ function start(saved = {}) {
     onKey: (e) => handleKey(e),
   });
 
+  if (IS_MOBILE) {
+    // Fullscreen + landscape lock need a user gesture: take the first tap.
+    // Re-arms after the player leaves fullscreen (e.g. the back gesture).
+    window.addEventListener('pointerup', () => {
+      if (!landscapeHeld()) lockLandscape();
+    }, true);
+    lockLandscape();
+  }
+
   function handleKey(e) {
     if (game.phase === 'menu') return false;
     sound.unlock();
@@ -246,11 +257,30 @@ function start(saved = {}) {
   let last = performance.now();
   let fpsT = 0;
   let frames = 0;
-  // Frame-rate watch for automatic quality: 3 s windows, ignoring stalls
-  // such as a backgrounded tab.
+
+  // ---- Frame pacing --------------------------------------------------------
+  // Measure the display refresh (60/90/120/144 Hz) over the first frames, then
+  // render every Nth vsync so the frame-rate cap holds with even spacing.
+  // Rendering 120 fps on a phone doubles GPU load and makes it throttle.
+  let refreshHz = 60;
+  const vsyncSamples = [];
+  let lastTick = performance.now();
+  let tickCount = 0;
+  function frameDivisor() {
+    const cap = settings.frameCap || 0;
+    if (!cap) return 1;
+    return Math.max(1, Math.floor(refreshHz / cap + 0.25));
+  }
+  function targetFps() {
+    return refreshHz / frameDivisor();
+  }
+
+  // ---- Adaptive resolution ---------------------------------------------------
+  // 2 s windows of rendered frames; scale the render resolution down when
+  // frames are missed and back up when there is headroom.
   let perfT = 0;
   let perfFrames = 0;
-  let perfGrace = 4; // seconds to settle after load before judging
+  let perfGrace = 3; // seconds to settle after load before judging
   function watchPerformance(rawDt) {
     if (!settings.autoQuality || rawDt > 0.25 || document.hidden) return;
     if (perfGrace > 0) {
@@ -259,16 +289,14 @@ function start(saved = {}) {
     }
     perfT += rawDt;
     perfFrames++;
-    if (perfT < 3) return;
+    if (perfT < 2) return;
     const fps = perfFrames / perfT;
     perfT = 0;
     perfFrames = 0;
-    if (fps < 45) {
-      const what = view.degrade();
-      if (what) {
-        perfGrace = 2;
-        console.info(`Auto quality: ${Math.round(fps)} fps → ${what}`);
-      }
+    const what = view.adapt(fps, targetFps());
+    if (what) {
+      perfGrace = 1;
+      console.info(`Auto quality: ${Math.round(fps)} fps → ${what}`);
     }
   }
 
@@ -289,6 +317,22 @@ function start(saved = {}) {
     return [c.position.x, c.position.y, c.position.z, c.quaternion.x, c.quaternion.y, c.quaternion.z, c.aspect].map((v) => v.toFixed(5)).join('|');
   }
   function frame(now) {
+    requestAnimationFrame(frame);
+    const tick = now - lastTick;
+    lastTick = now;
+    // Re-estimate continuously (the page may start hidden or throttled):
+    // a low percentile of recent intervals is the vsync period, since slow
+    // frames only ever add whole periods.
+    if (!document.hidden && tick > 4 && tick < 50) {
+      vsyncSamples.push(tick);
+      if (vsyncSamples.length === 60) {
+        const sorted = vsyncSamples.sort((x, y) => x - y);
+        const hz = 1000 / sorted[12];
+        refreshHz = hz > 105 ? Math.round(hz / 30) * 30 : hz > 80 ? 90 : hz > 50 ? 60 : Math.round(hz);
+        vsyncSamples.length = 0;
+      }
+    }
+    if (++tickCount % frameDivisor() !== 0) return;
     const rawDt = (now - last) / 1000;
     const dt = Math.min(0.1, rawDt);
     last = now;
@@ -314,12 +358,11 @@ function start(saved = {}) {
       frames++;
       fpsT += dt;
       if (fpsT >= 0.5) {
-        hud.setFps(`${Math.round(frames / fpsT)} fps · ${view.renderer.getPixelRatio().toFixed(2)}×`);
+        hud.setFps(`${Math.round(frames / fpsT)} fps · ${view.renderer.getPixelRatio().toFixed(2)}× · ${refreshHz} Hz`);
         frames = 0;
         fpsT = 0;
       }
     }
-    requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
   window.__game = game;

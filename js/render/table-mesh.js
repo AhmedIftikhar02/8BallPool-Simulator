@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clothTexture, clothNormalMap, edgeShadowTexture } from './textures.js';
 import { woodMaps, leatherMaps, brushedMetalMaps } from './pbr.js';
+import { IS_MOBILE, MAX_TEX } from './device.js';
 
 /**
  * 3D model of the table, built from the same geometry the physics uses so
@@ -39,8 +40,9 @@ export function buildTableMesh(geom, quality) {
   };
   // Sheen + clear lighting model on High; phones get the standard model,
   // which costs far less per pixel on the largest surface on screen.
-  const ClothMaterial = quality === 'high' ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
-  if (quality !== 'high') {
+  const sheen = quality === 'high' && !IS_MOBILE;
+  const ClothMaterial = sheen ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
+  if (!sheen) {
     delete clothProps.sheen;
     delete clothProps.sheenRoughness;
     delete clothProps.sheenColor;
@@ -52,20 +54,17 @@ export function buildTableMesh(geom, quality) {
   const cushionMat = new ClothMaterial({ ...clothProps, map: cushionTex, color: 0xd2dcd6 });
   const edgeShadow = new THREE.MeshBasicMaterial({ map: edgeShadowTexture(), transparent: true, depthWrite: false });
   // Lacquered walnut rails: grain, open pores and a clear coat on top.
-  const texSize = quality === 'high' ? 2048 : quality === 'low' ? 512 : 1024;
+  const texSize = Math.min(MAX_TEX, quality === 'high' ? 2048 : quality === 'low' ? 512 : 1024);
+  // Clear coat doubles the specular work per pixel; on phones keep it for High only.
+  const coat = !IS_MOBILE || quality === 'high';
+  const Lacquer = coat ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
+  const lacquer = (props, cc, ccr) => (coat ? { ...props, clearcoat: cc, clearcoatRoughness: ccr } : { ...props, roughness: Math.min(props.roughness, 0.55) });
   const railWood = woodMaps({ size: texSize, seed: 3 });
   for (const tx of Object.values(railWood)) tx.repeat.set(0.75, 3);
-  const railMat = new THREE.MeshPhysicalMaterial({
-    ...railWood,
-    normalScale: new THREE.Vector2(0.6, 0.6),
-    roughness: 1,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.1,
-    envMapIntensity: 0.55,
-  });
+  const railMat = new Lacquer(lacquer({ ...railWood, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1, envMapIntensity: 0.55 }, 0.85, 0.1));
   const apronWood = woodMaps({ size: texSize / 2, seed: 9, dark: [34, 17, 9], light: [78, 42, 22] });
   for (const tx of Object.values(apronWood)) tx.repeat.set(0.75, 3);
-  const apronMat = new THREE.MeshPhysicalMaterial({ ...apronWood, roughness: 1, clearcoat: 0.6, clearcoatRoughness: 0.2, envMapIntensity: 0.4 });
+  const apronMat = new Lacquer(lacquer({ ...apronWood, roughness: 1, envMapIntensity: 0.4 }, 0.6, 0.2));
   const leatherMaps_ = leatherMaps({ size: quality === 'low' ? 256 : 512 });
   const leather = new THREE.MeshStandardMaterial({ ...leatherMaps_, roughness: 1, side: THREE.DoubleSide, envMapIntensity: 0.25 });
   const brushed = brushedMetalMaps();
@@ -73,7 +72,12 @@ export function buildTableMesh(geom, quality) {
   const pocketDark = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 1, side: THREE.DoubleSide });
   const pearl = new THREE.MeshStandardMaterial({ color: 0xf3ead6, roughness: 0.3, metalness: 0.1, emissive: 0x2a261d, envMapIntensity: 0.6 });
 
-  const shadows = quality !== 'low';
+  // Static table parts casting into the shadow map would be re-rendered in
+  // every shadow pass while anything moves (~60k triangles). Under lamps
+  // straight above, their shadows fall under the table anyway; the cushion
+  // occlusion strips fake the rest. On phones only balls and cue cast.
+  const shadows = quality !== 'low' && !IS_MOBILE;
+  const outlineSamples = IS_MOBILE ? 720 : 1440;
 
   // ---- Slate bed with pocket cut-outs ----------------------------------------
   const bedShape = rectShape(hx + depth + 0.03, hy + depth + 0.03);
@@ -103,13 +107,13 @@ export function buildTableMesh(geom, quality) {
   }
 
   // ---- Wooden rails: outer rounded rectangle minus (cushion area ∪ pockets) ----
-  const innerOutline = unionOutline(hx + depth, hy + depth, geom.pockets, 1440);
+  const innerOutline = unionOutline(hx + depth, hy + depth, geom.pockets, outlineSamples);
   const outerHX = hx + depth + railW;
   const outerHY = hy + depth + railW;
   const railShape = roundedRectShape(outerHX, outerHY, 0.05);
   // The bevel grows the shape by bevelSize, which also shrinks the pocket
   // openings; cut the rail's openings that much larger so the leather shows.
-  const railOutline = unionOutline(hx + depth, hy + depth, geom.pockets.map((p) => ({ ...p, radius: p.radius + 0.0095 })), 1440);
+  const railOutline = unionOutline(hx + depth, hy + depth, geom.pockets.map((p) => ({ ...p, radius: p.radius + 0.0095 })), outlineSamples);
   railShape.holes.push(new THREE.Path(railOutline));
   // Generous rounded edges (bevel) like a hand-finished rail.
   const rail = extrude(railShape, railTop + 0.035 - 0.024, railMat, { bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.009, bevelSegments: 6, curveSegments: 12 });

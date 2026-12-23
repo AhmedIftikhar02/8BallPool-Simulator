@@ -39,8 +39,14 @@ jobs:
       - name: Create the Android project
         run: |
           npx cap add android
-          # Landscape only, like the table
-          sed -i 's/<activity /<activity android:screenOrientation="sensorLandscape" /' android/app/src/main/AndroidManifest.xml
+          # Landscape only, like the table. Capacitor writes "<activity" on a
+          # line of its own, so match the tag name, not "<activity ".
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i -E 's/<activity( |$)/<activity android:screenOrientation="sensorLandscape"\1/' "$M"
+          grep -q 'screenOrientation="sensorLandscape"' "$M" || { echo "Landscape lock not applied"; cat "$M"; exit 1; }
+          # Full screen (no status bar) for the game activity's theme
+          S=android/app/src/main/res/values/styles.xml
+          sed -i 's#<item name="windowNoTitle">true</item>#<item name="windowNoTitle">true</item><item name="android:windowFullscreen">true</item><item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>#' "$S" || true
           # App icon (8-ball) for every density; drop the default adaptive icon
           RES=android/app/src/main/res
           rm -rf "$RES/mipmap-anydpi-v26"

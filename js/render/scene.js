@@ -2,12 +2,22 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { floorTexture, wallTexture } from './textures.js';
+import { IS_MOBILE } from './device.js';
 
-export const QUALITY = {
-  low: { pixelRatio: 1, shadows: false, shadowSize: 512, antialias: false },
-  medium: { pixelRatio: 1.5, shadows: true, shadowSize: 1024, antialias: true },
-  high: { pixelRatio: 2, shadows: true, shadowSize: 2048, antialias: true },
+// minPixelRatio: the floor the adaptive resolution may drop to to hold the frame rate.
+const DESKTOP_QUALITY = {
+  low: { pixelRatio: 1, minPixelRatio: 0.75, shadows: false, shadowSize: 512, antialias: false },
+  medium: { pixelRatio: 1.5, minPixelRatio: 1, shadows: true, shadowSize: 1024, antialias: true },
+  high: { pixelRatio: 2, minPixelRatio: 1, shadows: true, shadowSize: 2048, antialias: true },
 };
+// Phones: one shadow-casting light at 1024², soft PCF replaced by plain PCF,
+// and resolution that adapts between min and max instead of a fixed 2-3×.
+const MOBILE_QUALITY = {
+  low: { pixelRatio: 1, minPixelRatio: 0.75, shadows: false, shadowSize: 512, antialias: false },
+  medium: { pixelRatio: 1.5, minPixelRatio: 1, shadows: true, shadowSize: 1024, antialias: true },
+  high: { pixelRatio: 2, minPixelRatio: 1.1, shadows: true, shadowSize: 1024, antialias: true },
+};
+export const QUALITY = IS_MOBILE ? MOBILE_QUALITY : DESKTOP_QUALITY;
 
 /**
  * Renderer, lounge environment and lighting. The room is intentionally
@@ -18,13 +28,15 @@ export class SceneView {
     this.container = container;
     this.qualityName = quality;
     const q = QUALITY[quality];
-    this.renderer = new THREE.WebGLRenderer({ antialias: q.antialias, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
+    this.renderer = new THREE.WebGLRenderer({ antialias: q.antialias, stencil: false, powerPreference: 'high-performance' });
+    this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, q.pixelRatio);
+    this.minPixelRatio = Math.min(this.maxPixelRatio, q.minPixelRatio);
+    this.renderer.setPixelRatio(this.maxPixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.88;
     this.renderer.shadowMap.enabled = q.shadows;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = IS_MOBILE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -79,7 +91,7 @@ export class SceneView {
       this.scene.add(panel);
       // warm wall sconces for depth
       for (const k of [-1, 1]) {
-        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffcf8a }));
+        const lamp = new THREE.Mesh(this._lampGeo || (this._lampGeo = new THREE.SphereGeometry(0.05, 16, 12)), this._lampMat || (this._lampMat = new THREE.MeshBasicMaterial({ color: 0xffcf8a })));
         lamp.position.set(x, floorY + 1.9, z);
         lamp.rotation.y = ry;
         lamp.translateX(k * len * 0.3);
@@ -90,7 +102,9 @@ export class SceneView {
   }
 
   buildLights(q) {
-    const full = this.qualityName === 'high';
+    // Desktop High only: the area light and extra shadow lights are evaluated
+    // per pixel on every lit surface, far too costly for phone GPUs.
+    const full = this.qualityName === 'high' && !IS_MOBILE;
     this.scene.add(new THREE.HemisphereLight(0xcfd6ff, 0x1a120c, full ? 0.5 : 0.75));
 
     // Rectangular billiard lamp above the table
@@ -132,7 +146,7 @@ export class SceneView {
       s.position.set(x, lampY, 0);
       s.target.position.set(x, 0, 0);
       // Only the centre light casts shadows on lower settings.
-      s.castShadow = q.shadows && (i === 1 || q.shadowSize >= 2048);
+      s.castShadow = q.shadows && (i === 1 || (full && q.shadowSize >= 2048));
       s.shadow.mapSize.set(q.shadowSize, q.shadowSize);
       s.shadow.bias = -0.0002;
       s.shadow.normalBias = 0.01;
@@ -148,10 +162,12 @@ export class SceneView {
     // Pixel ratio and shadows can change live; antialias needs a reload.
     this.qualityName = name;
     const q = QUALITY[name];
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
+    this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, q.pixelRatio);
+    this.minPixelRatio = Math.min(this.maxPixelRatio, q.minPixelRatio);
+    this.renderer.setPixelRatio(this.maxPixelRatio);
     this.renderer.shadowMap.enabled = q.shadows;
     this.spots.forEach((s, i) => {
-      s.castShadow = q.shadows && (i === 1 || q.shadowSize >= 2048);
+      s.castShadow = q.shadows && (i === 1 || (!IS_MOBILE && name === 'high' && q.shadowSize >= 2048));
       s.shadow.mapSize.set(q.shadowSize, q.shadowSize);
       if (s.shadow.map) {
         s.shadow.map.dispose();
@@ -194,23 +210,25 @@ export class SceneView {
   }
 
   /**
-   * Step quality down one notch to hold the frame rate: first resolution,
-   * then shadows. Returns false when there is nothing left to lower.
+   * Adaptive resolution: called with the measured frame rate of the last
+   * window and the target. Lowers the render scale quickly when frames are
+   * missed and raises it again slowly once there is headroom, so the game
+   * keeps the sharpest picture the device can hold at a steady frame rate.
+   * Returns a description of the change, or false.
    */
-  degrade() {
+  adapt(fps, target) {
     const pr = this.renderer.getPixelRatio();
-    if (pr > 1.01) {
-      this.renderer.setPixelRatio(Math.max(1, pr - 0.25));
+    if (fps < target * 0.88 && pr > this.minPixelRatio + 0.01) {
+      const next = Math.max(this.minPixelRatio, pr - (fps < target * 0.7 ? 0.25 : 0.125));
+      this.renderer.setPixelRatio(next);
       this.resize();
-      return `resolution ${Math.max(1, pr - 0.25).toFixed(2)}×`;
+      return `resolution ${next.toFixed(2)}×`;
     }
-    if (this.renderer.shadowMap.enabled) {
-      this.renderer.shadowMap.enabled = false;
-      this.spots.forEach((s) => (s.castShadow = false));
-      this.scene.traverse((o) => {
-        if (o.material) o.material.needsUpdate = true;
-      });
-      return 'shadows off';
+    if (fps >= target * 0.97 && pr < this.maxPixelRatio - 0.01) {
+      const next = Math.min(this.maxPixelRatio, pr + 0.125);
+      this.renderer.setPixelRatio(next);
+      this.resize();
+      return `resolution ${next.toFixed(2)}×`;
     }
     return false;
   }

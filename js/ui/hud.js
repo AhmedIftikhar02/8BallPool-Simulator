@@ -87,6 +87,9 @@ export class Hud {
   }
 
   setSpeedText(t) {
+    // Called every frame while aiming: touch the DOM only when it changes.
+    if (t === this._speedText) return;
+    this._speedText = t;
     $('power-speed').textContent = t;
   }
 
@@ -639,8 +642,14 @@ export class Hud {
         ['medium', 'Medium'],
         ['high', 'High'],
       ]);
-      body.append(el('p', 'note', 'High: full lighting for computers. Medium: lighter materials for phones and tablets. Low: no shadows, lowest resolution. The game reloads to apply.'));
-      seg('Keep the frame rate smooth automatically', 'autoQuality', [
+      body.append(el('p', 'note', 'High: full detail (phones get a mobile-tuned version of it). Medium: lighter materials. Low: no shadows, lowest resolution. The game reloads to apply.'));
+      seg('Frame rate limit', 'frameCap', [
+        [30, '30'],
+        [60, '60'],
+        [0, 'Max'],
+      ]);
+      body.append(el('p', 'note', '60 is the smoothest choice on phones: a 90/120 Hz screen at Max heats the phone until it slows down. 30 saves battery.'));
+      seg('Adjust resolution to keep the frame rate smooth', 'autoQuality', [
         [true, 'On'],
         [false, 'Off'],
       ]);

@@ -270,6 +270,14 @@
   @media (max-width: 640px) {
     .spin-meta { display: none; }
   }
+  /* Phones: a backdrop blur over a live WebGL canvas makes the compositor
+     re-blur every panel on every frame - one of the biggest per-frame costs
+     on mobile GPUs, whatever the 3D quality. Use solid tinted panels instead. */
+  @media (pointer: coarse) {
+    :root { --panel: rgba(12, 17, 15, 0.86); }
+    .glass, .icon-btn, .overlay { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+    .overlay { background: rgba(5, 8, 7, 0.8); }
+  }
   @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; }
   }
