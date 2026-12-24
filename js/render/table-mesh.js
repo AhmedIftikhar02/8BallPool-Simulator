@@ -89,6 +89,8 @@ export function buildTableMesh(geom, quality) {
   const bed = extrude(bedShape, 0.03, cloth, { curveSegments: 48 });
   bed.position.y = -0.03;
   bed.receiveShadow = true;
+  bed.name = 'cloth-bed';
+  bed.userData.bakeExtent = [hx + depth + 0.03, hy + depth + 0.03];
   group.add(bed);
 
   // ---- Cushions (rubber covered in cloth) -------------------------------------

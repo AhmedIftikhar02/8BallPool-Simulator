@@ -91,9 +91,18 @@ function start(saved = {}) {
   game = new GameController({ view, balls, cue, aimLine, rig, hud, sound, settings });
   view.scene.add(buildTableMesh(game.geom, settings.quality));
   // ~100 static table/room meshes → one per material (same picture, far fewer draw calls).
-  const merged = mergeStaticMeshes(view.scene, ['ball-', 'contact-', 'cue', 'aim-line']);
+  const merged = mergeStaticMeshes(view.scene, ['ball-', 'contact-', 'cue', 'aim-line', 'cloth-bed']);
   console.info(`Static meshes merged: ${merged.before} → ${merged.after}`);
   view.bakeEnvironment(['ball-', 'contact-', 'cue', 'aim-line']);
+  if (IS_MOBILE) {
+    // Phones: the cloth's lighting is computed once here instead of every frame.
+    const bed = view.scene.getObjectByName('cloth-bed');
+    if (bed) {
+      const t0 = performance.now();
+      view.bakeSurface(bed, ...bed.userData.bakeExtent);
+      console.info(`Cloth lighting baked in ${Math.round(performance.now() - t0)} ms`);
+    }
+  }
 
   // Gold ring on the rail marking the pocket called for the 8-ball.
   const marker = new THREE.Mesh(

@@ -10,12 +10,14 @@ const DESKTOP_QUALITY = {
   medium: { pixelRatio: 1.5, minPixelRatio: 1, shadows: true, shadowSize: 1024, antialias: true },
   high: { pixelRatio: 2, minPixelRatio: 1, shadows: true, shadowSize: 2048, antialias: true },
 };
-// Phones: one shadow-casting light at 1024², soft PCF replaced by plain PCF,
-// and resolution that adapts between min and max instead of a fixed 2-3×.
+// Phones: no real-time shadow map at all (each ball has a contact shadow and
+// the cloth lighting is baked once at load, see bakeSurface), and a fixed
+// render scale. Mobile GPUs pay for every pixel, so High keeps full PBR
+// materials and MSAA but renders at 1.75× instead of the screen's 2.5-3×.
 const MOBILE_QUALITY = {
   low: { pixelRatio: 1, minPixelRatio: 0.75, shadows: false, shadowSize: 512, antialias: false },
-  medium: { pixelRatio: 1.5, minPixelRatio: 1, shadows: true, shadowSize: 1024, antialias: true },
-  high: { pixelRatio: 2, minPixelRatio: 1.1, shadows: true, shadowSize: 1024, antialias: true },
+  medium: { pixelRatio: 1.4, minPixelRatio: 1, shadows: false, shadowSize: 512, antialias: true },
+  high: { pixelRatio: 1.75, minPixelRatio: 1.25, shadows: false, shadowSize: 512, antialias: true },
 };
 export const QUALITY = IS_MOBILE ? MOBILE_QUALITY : DESKTOP_QUALITY;
 
@@ -31,6 +33,8 @@ export class SceneView {
     this.renderer = new THREE.WebGLRenderer({ antialias: q.antialias, stencil: false, powerPreference: 'high-performance' });
     this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, q.pixelRatio);
     this.minPixelRatio = Math.min(this.maxPixelRatio, q.minPixelRatio);
+    this.ceilingPixelRatio = this.maxPixelRatio;
+    this.slowWindows = 0;
     this.renderer.setPixelRatio(this.maxPixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -58,7 +62,9 @@ export class SceneView {
     ftex.repeat.set(4, 4);
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(16, 16),
-      new THREE.MeshStandardMaterial({ map: ftex, roughness: 0.7, metalness: 0, envMapIntensity: 0.15 })
+      IS_MOBILE
+        ? new THREE.MeshLambertMaterial({ map: ftex })
+        : new THREE.MeshStandardMaterial({ map: ftex, roughness: 0.7, metalness: 0, envMapIntensity: 0.15 })
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = floorY;
@@ -164,6 +170,8 @@ export class SceneView {
     const q = QUALITY[name];
     this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, q.pixelRatio);
     this.minPixelRatio = Math.min(this.maxPixelRatio, q.minPixelRatio);
+    this.ceilingPixelRatio = this.maxPixelRatio;
+    this.slowWindows = 0;
     this.renderer.setPixelRatio(this.maxPixelRatio);
     this.renderer.shadowMap.enabled = q.shadows;
     this.spots.forEach((s, i) => {
@@ -217,20 +225,96 @@ export class SceneView {
    * Returns a description of the change, or false.
    */
   adapt(fps, target, cpuBound = false) {
+    // Every change resizes the canvas, which reallocates the (multisampled)
+    // framebuffer: a visible hitch, worst on phones. The old version raised
+    // and lowered the scale every few seconds (1.88× ↔ 2×), so it stuttered
+    // all the time. Now: lower only after two slow windows in a row, never
+    // go back above a scale that was too slow, and on phones never go up.
     const pr = this.renderer.getPixelRatio();
-    if (fps < target * 0.88 && !cpuBound && pr > this.minPixelRatio + 0.01) {
+    if (fps < target * 0.85 && !cpuBound) {
+      if (++this.slowWindows < 2 || pr <= this.minPixelRatio + 0.01) return false;
+      this.slowWindows = 0;
       const next = Math.max(this.minPixelRatio, pr - (fps < target * 0.7 ? 0.25 : 0.125));
+      this.ceilingPixelRatio = next;
       this.renderer.setPixelRatio(next);
       this.resize();
       return `resolution ${next.toFixed(2)}×`;
     }
-    if (fps >= target * 0.97 && pr < this.maxPixelRatio - 0.01) {
-      const next = Math.min(this.maxPixelRatio, pr + 0.125);
+    this.slowWindows = 0;
+    if (!IS_MOBILE && fps >= target * 0.97 && pr < this.ceilingPixelRatio - 0.01) {
+      const next = Math.min(this.ceilingPixelRatio, pr + 0.125);
       this.renderer.setPixelRatio(next);
       this.resize();
       return `resolution ${next.toFixed(2)}×`;
     }
     return false;
+  }
+
+  /**
+   * Bake the lighting of a flat, upward-facing surface (the cloth bed) into a
+   * texture once, and draw it from then on with an unlit material. The cloth
+   * is the biggest surface on screen and almost purely diffuse (roughness
+   * 0.9), so the baked picture looks the same from any camera angle, but it
+   * costs one texture read per pixel instead of three spot lights, the
+   * environment map and a normal map.
+   * mesh: the surface; ex, ey: half extents of its area (three x and -z).
+   */
+  bakeSurface(mesh, ex, ey, size = 2048) {
+    const r = this.renderer;
+    const ext = r.extensions;
+    const hdr = ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float');
+    const rt = new THREE.WebGLRenderTarget(size, Math.round((size * ey) / ex), {
+      type: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType,
+      colorSpace: hdr ? THREE.NoColorSpace : THREE.SRGBColorSpace,
+      generateMipmaps: true,
+      minFilter: THREE.LinearMipmapLinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: true,
+    });
+    rt.texture.anisotropy = Math.min(8, r.capabilities.getMaxAnisotropy());
+    const cam = new THREE.OrthographicCamera(-ex, ex, ey, -ey, 0.01, 4);
+    cam.position.set(0, 2, 0);
+    cam.up.set(0, 0, -1);
+    cam.lookAt(0, 0, 0);
+    // Only the surface (and the lights) are drawn.
+    const hidden = [];
+    this.scene.traverse((o) => {
+      if (o !== mesh && o.visible && (o.isMesh || o.isLine || o.isPoints || o.isSprite)) {
+        o.visible = false;
+        hidden.push(o);
+      }
+    });
+    const fog = this.scene.fog;
+    const bg = this.scene.background;
+    this.scene.fog = null;
+    this.scene.background = null;
+    const prevTarget = r.getRenderTarget();
+    r.setRenderTarget(rt);
+    r.setClearColor(0x000000, 1);
+    r.clear();
+    r.render(this.scene, cam);
+    r.setRenderTarget(prevTarget);
+    this.scene.fog = fog;
+    this.scene.background = bg;
+    for (const o of hidden) o.visible = true;
+
+    // Planar UVs that match the top-down bake (world x → u, world −z → v).
+    mesh.updateMatrixWorld(true);
+    const geo = mesh.geometry;
+    const pos = geo.attributes.position;
+    const uv = new Float32Array(pos.count * 2);
+    const v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      uv[i * 2] = (v.x + ex) / (2 * ex);
+      uv[i * 2 + 1] = (-v.z + ey) / (2 * ey);
+    }
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    const old = mesh.material;
+    mesh.material = new THREE.MeshBasicMaterial({ map: rt.texture });
+    mesh.receiveShadow = false;
+    old.dispose();
+    return rt;
   }
 
   resize() {
