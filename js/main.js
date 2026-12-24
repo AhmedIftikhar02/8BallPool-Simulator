@@ -168,6 +168,14 @@ function start(saved = {}) {
     onKey: (e) => handleKey(e),
   });
 
+  // Soft click on every menu / HUD button.
+  document.addEventListener('click', (e) => {
+    if (e.target.closest && e.target.closest('button, .icon-btn, [role="button"], input[type="checkbox"], select')) {
+      sound.unlock();
+      sound.ui();
+    }
+  }, true);
+
   if (IS_MOBILE) {
     // Fullscreen + landscape lock need a user gesture: take the first tap.
     // Re-arms after the player leaves fullscreen (e.g. the back gesture).

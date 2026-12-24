@@ -420,6 +420,7 @@ export class GameController {
       this.drainEvents(dt);
       if (this.phase === 'rolling' && !w.isMoving()) this.onSettled();
     }
+    this.updateRollingSound();
 
     const cb = this.cueBall;
     if (this.phase === 'aim' && cb && cb.onTable) {
@@ -445,6 +446,21 @@ export class GameController {
     const standing = this.phase === 'aim' ? null : this.shotFocus;
     const focus = standing || (cb && cb.onTable ? cb : { x: 0, y: 0 });
     this.rig.update(dt, focus, this.heading, this.view.camera.aspect);
+  }
+
+  /** Cloth rolling noise follows how fast the balls on the table move. */
+  updateRollingSound() {
+    let sum = 0;
+    let sx = 0;
+    if (this.phase === 'rolling') {
+      for (const b of this.world.balls) {
+        if (!b.onTable || b.z > this.R * 1.05) continue; // airborne balls are silent
+        const v = Math.hypot(b.vx, b.vy);
+        sum += v;
+        sx += v * b.x;
+      }
+    }
+    this.sound.rolling(sum, sum > 0 ? sx / sum : 0);
   }
 
   poseCue(gap) {
@@ -497,11 +513,15 @@ export class GameController {
       const f = Math.min(1, this.stroke.after / 0.12);
       this.poseCueFollow(-0.05 * f);
     }
+    const now = this.world.time;
     for (const e of ev) {
       this.shotLog.push(e);
-      if (e.type === 'ball') this.sound.hit('ball', e.speed);
-      else if (e.type === 'cushion') this.sound.hit('cushion', e.speed);
-      else if (e.type === 'pocket') this.sound.hit('pocket', 1);
+      if (e.type === 'strike') continue;
+      // Collisions earlier in this frame play that much earlier (a break
+      // becomes a cascade of clicks) and are panned to where they happened.
+      const b = e.a !== undefined ? this.world.ball(e.a) : null;
+      const x = e.x !== undefined ? e.x : b ? b.x : 0;
+      this.sound.hit(e.type, e.speed || 0, { offset: e.time - now, x });
     }
     ev.length = 0;
   }
