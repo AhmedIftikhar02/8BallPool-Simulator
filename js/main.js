@@ -15,6 +15,7 @@ import { IS_MOBILE } from './render/device.js';
 import { mergeStaticMeshes } from './render/merge-static.js';
 import { lockLandscape, landscapeHeld } from './ui/orientation.js';
 import { Haptics } from './ui/haptics.js';
+import { OnlineUI } from './ui/online-ui.js';
 
 function start(saved = {}) {
   const settings = loadSettings();
@@ -28,7 +29,7 @@ function start(saved = {}) {
   let game = null;
   const hud = new Hud({
     canShoot: () => game.canShoot(),
-    canEditSpin: () => game.phase === 'aim' && !game.aiTurn,
+    canEditSpin: () => game.phase === 'aim' && !game.inputLocked,
     onPowerStart: () => game.powerStart(),
     onPowerChange: () => {},
     onPowerRelease: (cancel) => game.powerRelease(cancel),
@@ -77,6 +78,7 @@ function start(saved = {}) {
       pause(false);
       hud.hideMatchOverlays();
       game.blocked = false;
+      game.leaveOnline();
       game.aiToken++;
       game.aiAim = null;
       game.ai = null;
@@ -181,6 +183,23 @@ function start(saved = {}) {
     onKey: (e) => handleKey(e),
   });
 
+  new OnlineUI({
+    game,
+    hud,
+    settings,
+    sound,
+    saveSettings: (patch) => {
+      Object.assign(settings, patch);
+      saveSettings(settings);
+    },
+    enterGame: () => {
+      hud.showMenu(false);
+      hud.showHud(true);
+      rig.setMode(game.overview ? 'overview' : 'aim');
+    },
+    goMenu: () => hud.cb.onMainMenu(),
+  });
+
   // Soft click on every menu / HUD button.
   document.addEventListener('click', (e) => {
     if (e.target.closest && e.target.closest('button, .icon-btn, [role="button"], input[type="checkbox"], select')) {
@@ -211,7 +230,7 @@ function start(saved = {}) {
       return true;
     }
     if (k === '?') return hud.showGuide(), true;
-    if (game.aiTurn) return false; // the computer is at the table
+    if (game.inputLocked) return false; // the computer or the friend is at the table
     if (!document.getElementById('pause').hidden || !document.getElementById('drills').hidden || !document.getElementById('guide').hidden || game.blocked) return false;
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
       const step = e.shiftKey ? 0.02 : 0.2;

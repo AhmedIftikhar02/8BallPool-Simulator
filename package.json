@@ -12,6 +12,7 @@
     "@capacitor/cli": "6.1.2",
     "@capacitor/core": "6.1.2",
     "@capacitor/haptics": "6.0.2",
+    "peerjs": "1.5.4",
     "three": "0.160.0"
   }
 }

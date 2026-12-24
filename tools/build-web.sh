@@ -32,6 +32,12 @@ if [ "$MODE" = "--bundle" ]; then
   for d in environments lights lines; do
     cp -R "node_modules/three/examples/jsm/$d" "$V/jsm/"
   done
+  # PeerJS for online play, loaded from the app itself instead of the CDN
+  mkdir -p "$OUT/vendor/peerjs"
+  cp node_modules/peerjs/dist/peerjs.min.js "$OUT/vendor/peerjs/"
+  sed -i.bak 's#https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js#./vendor/peerjs/peerjs.min.js#' "$OUT/js/net/online.js"
+  rm -f "$OUT/js/net/online.js.bak"
+  grep -q './vendor/peerjs/peerjs.min.js' "$OUT/js/net/online.js" || { echo "PeerJS path not replaced"; exit 1; }
   for f in "$OUT/index.html" "$OUT/tests.html"; do
     sed -i.bak \
       -e 's#https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js#./vendor/three/build/three.module.js#' \

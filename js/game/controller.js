@@ -56,11 +56,23 @@ export class GameController {
     this.aiClient = null;
     this.aiAim = null; // aiming / stroke animation of the computer's shot
     this.aiToken = 0;
+    this.net = null; // online match state (see "online match")
+    this.netRemoteShot = false; // the running shot was played on the other phone
   }
 
   /** Whether the computer is the player at the table right now. */
   get aiTurn() {
     return !!(this.ai && this.rules && this.rules.current === this.ai.player && this.rules.winner === null);
+  }
+
+  /** Online: whether the friend on the other phone is at the table. */
+  get remoteTurn() {
+    return !!(this.net && this.rules && this.rules.current !== this.net.seat && this.rules.winner === null);
+  }
+
+  /** The local player may not aim or shoot (computer or friend is playing). */
+  get inputLocked() {
+    return this.aiTurn || this.remoteTurn;
   }
 
   // ---------------------------------------------------------------- drills
@@ -147,6 +159,7 @@ export class GameController {
 
   // ---------------------------------------------------------------- setup
   startPractice() {
+    this.leaveOnline();
     this.mode = 'practice';
     this.rules = null;
     this.ai = null;
@@ -161,6 +174,7 @@ export class GameController {
 
   /** Start a local 8-ball match; with aiLevel, player 2 is the computer. */
   startMatch(names, breaker = 0, aiLevel = null) {
+    this.leaveOnline();
     this.mode = '2p';
     this.matchNames = names;
     this.ai = aiLevel ? { player: 1, level: aiLevel } : null;
@@ -177,6 +191,15 @@ export class GameController {
 
   rematch() {
     const nextBreaker = this.rules ? 1 - this.rules.breaker : 0;
+    if (this.net) {
+      // online: the host deals the new rack; the guest asks for it
+      if (this.net.seat === 0) this.netHostStart(this.net.link, this.matchNames, nextBreaker);
+      else {
+        this.net.link.send({ t: 'rematch' });
+        this.hud.toast('Rematch requested…', 2400);
+      }
+      return;
+    }
     this.startMatch(this.matchNames, nextBreaker, this.ai ? this.ai.level : null);
   }
 
@@ -203,7 +226,7 @@ export class GameController {
 
   // ---------------------------------------------------------------- aiming
   canAim() {
-    return this.phase === 'aim' && !this.aiTurn;
+    return this.phase === 'aim' && !this.inputLocked;
   }
 
   aimDrag(dx, fine, pointerType) {
@@ -264,7 +287,7 @@ export class GameController {
 
   // --------------------------------------------------------------- shooting
   canShoot(byAi = false) {
-    if (this.aiTurn && !byAi) return false;
+    if (this.inputLocked && !byAi) return false;
     if (this.phase !== 'aim' || this.blocked || !this.cueBall || !this.cueBall.onTable) return false;
     if (this.rules && this.rules.needsCall(this.objectBallsOnTable()) && this.rules.calledPocket === null) return false;
     return true;
@@ -276,7 +299,7 @@ export class GameController {
 
   /** Tap near a pocket to nominate it for the 8-ball. */
   pickPocket([x, y]) {
-    if (!this.rules || this.phase !== 'aim' || this.blocked || this.aiTurn) return false;
+    if (!this.rules || this.phase !== 'aim' || this.blocked || this.inputLocked) return false;
     if (!this.rules.needsCall(this.objectBallsOnTable())) return false;
     let best = null;
     let bd = 0.16;
@@ -325,6 +348,10 @@ export class GameController {
     const duration = Math.min(0.6, Math.max(0.06, (2 * pull) / Math.max(cueSpeed, 0.3)));
     this.stroke = { t: 0, duration, pull, cueSpeed, follow: 0, power };
     this.strokePower = power;
+    if (this.net && !byAi) {
+      this.netRemoteShot = false;
+      this.net.link.send({ t: 'shot', pre: this.preShot.snap, h: this.heading, p: power, tx: this.hud.tipX, ty: this.hud.tipY, el: this.userElevation, cp: this.rules ? this.rules.calledPocket : null });
+    }
     this.phase = 'stroke';
     this.setTool(null);
   }
@@ -380,13 +407,13 @@ export class GameController {
   }
 
   toggleTool(tool) {
-    if (this.phase !== 'aim' || this.blocked || this.aiTurn) return;
+    if (this.phase !== 'aim' || this.blocked || this.inputLocked) return;
     if (this.mode === '2p' && (tool === 'edit' || !this.rules.ballInHand)) return;
     this.setTool(this.tool === tool ? null : tool);
   }
 
   pickBall([x, y]) {
-    if (this.phase !== 'aim' || this.blocked || this.aiTurn) return null;
+    if (this.phase !== 'aim' || this.blocked || this.inputLocked) return null;
     if (this.pickPocket([x, y])) return null;
     // In a match, the cue ball can always be grabbed while ball in hand.
     if (this.rules && this.rules.ballInHand && !this.tool) this.setTool('place');
@@ -428,6 +455,7 @@ export class GameController {
   update(dt) {
     const w = this.world;
     if (this.aiAim) this.updateAiAim(dt);
+    if (this.net) this.updateOnline(dt);
     if (this.phase === 'stroke') this.updateStroke(dt);
     if (this.phase === 'rolling' || (this.stroke && this.stroke.struck)) {
       this.acc += dt;
@@ -570,6 +598,12 @@ export class GameController {
     this.stroke = null;
     this.rig.setMode(this.overview ? 'overview' : 'aim');
     if (this.rules) {
+      if (this.net && this.netRemoteShot) {
+        // the friend's phone judges its own shot; wait for its result
+        if (this.net.pendingResult) this.applyRemoteResult(this.net.pendingResult);
+        else this.hud.setHint('Syncing…');
+        return;
+      }
       this.judgeShot();
       return;
     }
@@ -597,6 +631,16 @@ export class GameController {
     const r = this.rules;
     const rec = shotRecordFromEvents(this.shotLog);
     const out = r.judge(rec, this.onTableBefore || this.objectBallsOnTable());
+    if (this.net) {
+      this.net.seq++;
+      this.net.link.send({ t: 'result', seq: this.net.seq, snap: this.world.snapshot(), rules: plainRules(r), out });
+    }
+    this.applyOutcome(out);
+  }
+
+  /** Show the result of a judged shot and hand over (shared by local and online play). */
+  applyOutcome(out) {
+    const r = this.rules;
     this.pocketMarker && this.pocketMarker(null);
     this.hud.updateScoreboard(r, this.objectBallsOnTable());
     if (out.gameOver) {
@@ -614,6 +658,11 @@ export class GameController {
         eightBreak: '8-ball on the break',
         eightBreakScratch: '8-ball on the break with a scratch',
       };
+      if (this.net && d.chooser !== this.net.seat) {
+        this.hud.setHint(`${r.players[d.chooser].name} is deciding…`);
+        this.hud.toast(`${titles[d.kind]} — ${r.players[d.chooser].name} decides`, 2600);
+        return;
+      }
       if (this.ai && d.chooser === this.ai.player) {
         // The computer takes the table (or re-spots the 8) and plays on.
         const pick = d.kind === 'illegalBreak' ? 'accept' : 'respot';
@@ -635,10 +684,11 @@ export class GameController {
     if (res.rerack) {
       this.rerack();
       this.beginTurn({ reasons: ['Re-rack — break with ball in hand behind the head string'], continueTurn: res.breaker === out.shooter });
-      return;
+    } else {
+      if (res.respotEight) this.spotBall(8);
+      this.beginTurn({ reasons: [option === 'accept' ? 'Table accepted' : '8-ball re-spotted'], continueTurn: res.shooter === out.shooter });
     }
-    if (res.respotEight) this.spotBall(8);
-    this.beginTurn({ reasons: [option === 'accept' ? 'Table accepted' : '8-ball re-spotted'], continueTurn: res.shooter === out.shooter });
+    if (this.net) this.netSendState('state');
   }
 
   /** Re-spot a ball on the foot spot, or as close behind it as possible. */
@@ -683,15 +733,18 @@ export class GameController {
     const cb = this.cueBall;
     if (!out.continueTurn) this.heading = Math.atan2(-cb.y, (cb.x < 0 ? this.geom.footSpot[0] : -this.geom.footSpot[0]) - cb.x);
     const reason = out.reasons.join('. ');
-    const handover = !out.continueTurn && this.settings.turnHandover && !this.ai;
+    this.lastTurn = { reasons: out.reasons, foul: !!out.foul, continueTurn: !!out.continueTurn, first: !!out.first };
+    const handover = !out.continueTurn && this.settings.turnHandover && !this.ai && !this.net;
     if (out.foul && this.haptics) this.haptics.pattern(['light', 90, 'light']);
     if (handover) {
       this.blocked = true;
       const sub = r.ballInHand === 'anywhere' ? 'Ball in hand anywhere' : r.ballInHand === 'kitchen' ? 'Ball in hand behind the head string' : player.group ? `You are on ${r.needsCall(onTable) ? 'the 8-ball' : player.group}` : 'Table is open';
       this.hud.showHandover(player.name, reason, sub, () => (this.blocked = false));
     } else {
-      this.hud.toast(out.foul ? `Foul — ${out.reasons[0]}` : out.continueTurn && !out.first ? `${player.name} continues` : `${player.name} to shoot`);
+      const who = this.net && !this.remoteTurn ? 'You' : player.name;
+      this.hud.toast(out.foul ? `Foul — ${out.reasons[0]}` : out.continueTurn && !out.first ? `${who} ${who === 'You' ? 'continue' : 'continues'}` : this.net && !this.remoteTurn ? 'Your turn' : `${player.name} to shoot`);
     }
+    if (this.net && this.remoteTurn) this.hud.setHint(`${player.name} is aiming…`);
     if (this.aiTurn) this.startAiTurn();
   }
 
@@ -771,6 +824,190 @@ export class GameController {
   }
 
   applyPhysicsSettings() {
+    // online, both phones must run the host's physics: apply after the match
+    if (this.net) return;
     this.world.setParams(this.settings.physics);
   }
+
+  // ---------------------------------------------------------- online match
+  /*
+   * Protocol (JSON over the direct data channel, see net/online.js):
+   *   start  {names, breaker, snap, params, rules}   host → guest, new rack
+   *   aim    {h, p, pl, tx, ty, el, cue, cp}          live aiming, ~14 per second
+   *   shot   {pre, h, p, tx, ty, el, cp}              the shooter struck the ball
+   *   result {seq, snap, rules, out}                  shooter's judged outcome
+   *   state  {seq, snap, rules, turn}                 after a rule decision
+   *   sync   {seq, snap, rules, turn}                 after a reconnect
+   *   rematch                                         guest asks the host for a new rack
+   * The player at the table is authoritative: the other phone replays the
+   * shot for the picture, then snaps to the shooter's final positions, so
+   * the two tables can never drift apart.
+   */
+  beginOnline(link, seat, names, breaker) {
+    const own = this.net ? this.net.ownParams : { ...this.world.params };
+    this.ai = null;
+    this.aiAim = null;
+    this.aiToken++;
+    this.net = { link, seat, seq: 0, ownParams: own, remoteAim: null, pendingResult: null, queuedShot: null, aimAt: 0, aimKey: '', resultTimer: 0 };
+    this.netRemoteShot = false;
+    this.mode = '2p';
+    this.matchNames = names;
+    this.rules = new EightBallRules(names, breaker);
+    this.blocked = false;
+    this.pulling = false;
+    this.clearDrill();
+    this.rerack();
+    this.hud.hideMatchOverlays();
+    this.hud.setMode('2p');
+  }
+
+  /** Host: deal a rack and start (or restart) the match on both phones. */
+  netHostStart(link, names, breaker = 0) {
+    this.beginOnline(link, 0, names, breaker);
+    link.send({ t: 'start', names, breaker, snap: this.world.snapshot(), params: { ...this.world.params }, rules: plainRules(this.rules) });
+    this.beginTurn({ reasons: ['Break — cue ball in hand behind the head string'], first: true });
+  }
+
+  /** Guest: the host dealt a rack. */
+  netStart(link, m) {
+    this.beginOnline(link, 1, m.names, m.breaker);
+    this.world.setParams(m.params);
+    this.world.restore(m.snap);
+    Object.assign(this.rules, m.rules);
+    this.beginTurn({ reasons: ['Break — cue ball in hand behind the head string'], first: true });
+  }
+
+  leaveOnline() {
+    if (!this.net) return;
+    const n = this.net;
+    this.net = null;
+    this.netRemoteShot = false;
+    clearTimeout(n.resultTimer);
+    n.link.close();
+    this.world.setParams(this.settings.physics);
+  }
+
+  netMessage(m) {
+    const n = this.net;
+    if (!n) return;
+    if (m.t === 'aim') n.remoteAim = m;
+    else if (m.t === 'shot') {
+      if (this.phase === 'aim' && !this.blocked) this.applyRemoteShot(m);
+      else n.queuedShot = m;
+    } else if (m.t === 'result') {
+      if (this.phase === 'stroke' || this.phase === 'rolling') {
+        // let the replay finish; snap to the result if it runs long
+        n.pendingResult = m;
+        clearTimeout(n.resultTimer);
+        n.resultTimer = setTimeout(() => this.net && this.net.pendingResult === m && this.applyRemoteResult(m), 5000);
+      } else this.applyRemoteResult(m);
+    } else if (m.t === 'state') this.applyNetState(m);
+    else if (m.t === 'sync') {
+      if (m.seq > n.seq) this.applyNetState(m);
+    } else if (m.t === 'rematch') {
+      if (n.seat === 0 && this.rules && this.rules.winner !== null) this.netHostStart(n.link, this.matchNames, 1 - this.rules.breaker);
+    }
+  }
+
+  netSendState(kind) {
+    const n = this.net;
+    if (!n) return;
+    if (kind === 'state') n.seq++;
+    n.link.send({ t: kind, seq: n.seq, snap: this.world.snapshot(), rules: plainRules(this.rules), turn: this.lastTurn || { reasons: [''] } });
+  }
+
+  applyNetState(m) {
+    const n = this.net;
+    n.seq = m.seq;
+    n.pendingResult = null;
+    n.queuedShot = null;
+    this.netRemoteShot = false;
+    this.world.restore(m.snap);
+    Object.assign(this.rules, m.rules);
+    this.phase = 'aim';
+    this.stroke = null;
+    this.blocked = false;
+    this.hud.hideMatchOverlays();
+    this.hud.setHint('');
+    if (this.rules.winner !== null) return;
+    this.beginTurn(m.turn);
+  }
+
+  applyRemoteShot(m) {
+    this.world.restore(m.pre);
+    this.heading = m.h;
+    this.hud.setTip(m.tx, m.ty);
+    this.hud.setElevation(m.el);
+    if (m.cp !== null && m.cp !== undefined) this.rules.calledPocket = m.cp;
+    this.net.remoteAim = null;
+    this.pulling = false;
+    this.netRemoteShot = true;
+    this.shoot(m.p, true);
+    this.hud.setPower(0);
+  }
+
+  applyRemoteResult(m) {
+    const n = this.net;
+    clearTimeout(n.resultTimer);
+    n.pendingResult = null;
+    n.seq = m.seq;
+    this.netRemoteShot = false;
+    this.world.restore(m.snap);
+    Object.assign(this.rules, m.rules);
+    this.phase = 'aim';
+    this.stroke = null;
+    this.hud.setHint('');
+    this.applyOutcome(m.out);
+  }
+
+  /** Stream our aim to the friend; show theirs while they are at the table. */
+  updateOnline(dt) {
+    const n = this.net;
+    if (n.queuedShot && this.phase === 'aim' && !this.blocked) {
+      const m = n.queuedShot;
+      n.queuedShot = null;
+      this.applyRemoteShot(m);
+      return;
+    }
+    if (this.phase !== 'aim' || !this.rules) return;
+    if (!this.remoteTurn) {
+      if (this.blocked) return;
+      const now = performance.now();
+      if (now - n.aimAt < 70) return;
+      const cb = this.cueBall;
+      const cue = this.rules.ballInHand && cb ? [cb.x, cb.y] : null;
+      const msg = { t: 'aim', h: this.heading, p: this.hud.power, pl: this.pulling ? 1 : 0, tx: this.hud.tipX, ty: this.hud.tipY, el: this.userElevation, cue, cp: this.rules.calledPocket };
+      const key = `${msg.h.toFixed(4)}|${msg.p.toFixed(3)}|${msg.pl}|${msg.tx.toFixed(2)}|${msg.ty.toFixed(2)}|${msg.el}|${cue ? cue[0].toFixed(3) + ',' + cue[1].toFixed(3) : ''}|${msg.cp}`;
+      if (key === n.aimKey && now - n.aimAt < 1000) return;
+      n.aimKey = key;
+      n.aimAt = now;
+      n.link.send(msg);
+      return;
+    }
+    const a = n.remoteAim;
+    if (!a) return;
+    // glide toward the friend's heading so 14 updates a second look smooth
+    let d = a.h - this.heading;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    this.heading += Math.abs(d) < 1e-4 ? d : d * Math.min(1, dt * 16);
+    if (Math.abs(this.hud.power - a.p) > 1e-4) this.hud.setPower(a.p);
+    this.pulling = !!a.pl;
+    if (this.hud.tipX !== a.tx || this.hud.tipY !== a.ty) this.hud.setTip(a.tx, a.ty);
+    if (this.userElevation !== a.el) this.hud.setElevation(a.el);
+    if (a.cue && this.rules.ballInHand) {
+      const cb = this.cueBall;
+      if ((Math.abs(cb.x - a.cue[0]) > 1e-4 || Math.abs(cb.y - a.cue[1]) > 1e-4 || !cb.onTable) && this.world.isFreeSpot(a.cue[0], a.cue[1], 0)) cb.place(a.cue[0], a.cue[1], this.R);
+    }
+    if (a.cp !== this.rules.calledPocket && a.cp !== null && a.cp !== undefined) {
+      this.rules.calledPocket = a.cp;
+      const p = this.geom.pockets.find((q) => q.id === a.cp);
+      this.pocketMarker && this.pocketMarker(p || null);
+    }
+  }
+}
+
+/** Rules state as plain data (for messages). */
+function plainRules(r) {
+  return JSON.parse(JSON.stringify(r));
 }

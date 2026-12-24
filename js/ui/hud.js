@@ -598,7 +598,7 @@ export class Hud {
   }
 
   hideMatchOverlays() {
-    for (const id of ['handover', 'decision', 'gameover', 'setup', 'ai-setup']) $(id).hidden = true;
+    for (const id of ['handover', 'decision', 'gameover', 'setup', 'ai-setup', 'online', 'netlost']) $(id).hidden = true;
   }
 
   setFps(text) {

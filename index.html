@@ -148,6 +148,15 @@
   .seg button { background: transparent; border: 0; padding: 7px 11px; cursor: pointer; color: var(--muted); font: 600 12px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; }
   .seg button[aria-pressed="true"] { background: var(--gold-soft); color: var(--text); }
   .ai-levels { display: flex; }
+  .online-or { text-align: center; color: var(--muted); font-size: 12px; margin: 4px 0 -2px; text-transform: uppercase; letter-spacing: .12em; }
+  .online-join { display: flex; gap: 8px; }
+  .online-join input { flex: 1; min-width: 0; background: #121815; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; font: 600 20px/1 var(--display); letter-spacing: .3em; text-transform: uppercase; text-align: center; -webkit-user-select: text; user-select: text; }
+  .online-join input:focus { border-color: var(--gold); outline: none; }
+  .online-code { text-align: center; letter-spacing: .3em; font-size: 44px; margin: 0; }
+  .online-share { display: flex; gap: 8px; }
+  .online-share .btn { flex: 1; justify-content: center; }
+  .online-error { color: #ff9b8a; font-size: 13px; min-height: 0; margin: 8px 0 0; text-align: center; }
+  .online-error:empty { display: none; }
   .ai-levels button { flex: 1; padding: 11px 8px; }
   .note { color: var(--muted); font-size: 12px; margin: 0; }
   .settings-foot { display: flex; gap: 10px; margin-top: 16px; }
@@ -366,6 +375,7 @@
       </div>
       <div class="stack">
         <button class="btn" id="menu-ai">Play vs Computer <small>8-ball · 3 levels</small></button>
+        <button class="btn" id="menu-online">Play Online <small>with a friend · room code</small></button>
         <button class="btn" id="menu-play">Play Game <small>2 players · same device</small></button>
         <button class="btn primary" id="menu-practice">Practice Mode <small>Solo table</small></button>
         <button class="btn" id="menu-settings">Settings</button>
@@ -423,6 +433,49 @@
         <button class="btn primary" type="submit" style="justify-content:center">Start match</button>
       </div>
     </form>
+  </div>
+
+  <!-- Online 1v1 with a friend -->
+  <div class="overlay menu-bg" id="online" hidden>
+    <div class="card">
+      <div class="panel-head"><h2>Play Online</h2>
+        <button class="icon-btn" type="button" id="online-close" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="stack" id="online-home">
+        <label class="field"><span>Your name</span><input id="online-name" maxlength="16" value="Player 1" autocomplete="off"></label>
+        <button class="btn primary" type="button" id="online-create">Create room <small>you break first</small></button>
+        <p class="online-or">or join a friend</p>
+        <div class="online-join">
+          <input id="online-code" maxlength="6" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code">
+          <button class="btn" type="button" id="online-join">Join</button>
+        </div>
+        <p class="note">Direct phone-to-phone connection. If it does not connect, put one of the phones on Wi-Fi.</p>
+      </div>
+      <div class="stack" id="online-wait" hidden>
+        <p class="eyebrow" style="text-align:center">Room code</p>
+        <h2 class="big-name online-code" id="online-room-code"></h2>
+        <div class="online-share">
+          <button class="btn primary" type="button" id="online-share">Share invite</button>
+          <button class="btn" type="button" id="online-copy">Copy code</button>
+        </div>
+        <p class="ho-reason" id="online-status" style="text-align:center"></p>
+        <button class="btn ghost" type="button" id="online-cancel" style="justify-content:center">Cancel</button>
+      </div>
+      <p class="online-error" id="online-error" role="alert"></p>
+    </div>
+  </div>
+
+  <!-- Online connection lost -->
+  <div class="overlay" id="netlost" hidden>
+    <div class="card" style="text-align:center">
+      <p class="eyebrow">Online match</p>
+      <h2 class="dc-title" id="nl-title">Connection lost</h2>
+      <p class="ho-reason" id="nl-text"></p>
+      <div class="stack">
+        <button class="btn primary" id="nl-retry" style="justify-content:center">Reconnect</button>
+        <button class="btn ghost" id="nl-menu" style="justify-content:center">Main menu</button>
+      </div>
+    </div>
   </div>
 
   <!-- Turn handover: hides the table until the next player is ready -->
