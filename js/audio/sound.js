@@ -50,7 +50,7 @@ export class Sound {
       this.reverb = ctx.createConvolver();
       this.reverb.buffer = this.roomImpulse(0.75);
       const send = ctx.createGain();
-      send.gain.value = 0.16;
+      send.gain.value = 0.12;
       this.sfx.connect(send).connect(this.reverb).connect(this.master);
 
       this.musicBus = ctx.createGain();
@@ -100,7 +100,18 @@ export class Sound {
         env *= k;
       }
     }
-    if (click) {
+    if (click && click.pulse) {
+      // Contact pulse: while two hard balls touch (a fraction of a
+      // millisecond, shorter for harder hits, per Hertz contact theory) the
+      // balls' acceleration radiates one sharp two-sided pressure pulse.
+      // That pulse, not any ringing, is most of the real "clack".
+      const pw = click.pulse;
+      for (const [delay, amp] of click.pulses || [[0, 1]]) {
+        const o = Math.round(delay * sr);
+        const pn = Math.max(2, Math.round(pw * sr));
+        for (let i = 0; i < pn && o + i < n; i++) d[o + i] += click.amp * amp * Math.cos((Math.PI * i) / pn) * Math.sin((Math.PI * i) / pn + 0.35);
+      }
+    } else if (click) {
       const cn = Math.ceil(click.dur * sr);
       const kk = Math.exp(-1 / ((click.dur / 4) * sr));
       let env = click.amp;
@@ -136,28 +147,38 @@ export class Sound {
 
   buildSamples() {
     const v = (count, make) => Array.from({ length: count }, make);
-    // Phenolic ball on ball: a hard, glassy "clack". Several close, quickly
-    // dying resonances between 2 and 8 kHz over a sharp contact click.
+    // Phenolic ball on ball. Not a ringing sound: the resin damps the
+    // ball's own vibration within ~2 ms, so what you hear is the contact
+    // pulse plus a short "tock" body and the room. Three hardness levels:
+    // a soft touch has a longer, duller contact than a hard hit.
+    const ballSet = (pulse, bright) =>
+      v(4, () =>
+        this.render(0.06, [
+          [3300 + 400 * bright, 0.3 * bright, 0.0018],
+          [6500, 0.16 * bright, 0.0009],
+          [1650, 0.22, 0.0025],
+          [190, 0.05, 0.01],
+        ], {
+          pulse,
+          amp: 1.6,
+          // both balls radiate; the second pulse arrives a hair later
+          pulses: [[0, 1], [0.00004 + Math.random() * 0.00006, -0.55]],
+        }, 0.05)
+      );
     this.samples = {
-      ball: v(6, () =>
-        this.render(0.14, [
-          [2380, 0.35, 0.028],
-          [3180, 1.0, 0.02],
-          [4460, 0.75, 0.013],
-          [6080, 0.5, 0.009],
-          [7850, 0.3, 0.006],
-        ], { amp: 1.4, dur: 0.0016, tone: 1 })
-      ),
+      ballSoft: ballSet(0.00052, 0.4),
+      ballMed: ballSet(0.00036, 0.75),
+      ball: ballSet(0.00026, 1),
       // Leather tip on the cue ball: a duller, woody "tock" plus the cue
       // ball's own ring, quieter.
       cue: v(4, () =>
-        this.render(0.2, [
-          [310, 0.45, 0.045],
-          [560, 1.0, 0.032],
-          [1190, 0.6, 0.02],
-          [2240, 0.35, 0.012],
-          [3180, 0.22, 0.016],
-        ], { amp: 1.1, dur: 0.004, tone: 0.45 })
+        this.render(0.12, [
+          [330, 0.35, 0.022],
+          [580, 0.6, 0.014],
+          [1220, 0.4, 0.007],
+          [2300, 0.2, 0.003],
+          [3300, 0.12, 0.0018],
+        ], { pulse: 0.0011, amp: 1.5 })
       ),
       // Ball into a rubber cushion: a soft, low thud with the wooden rail
       // resonating behind it and a faint tick of the ball itself.
@@ -172,12 +193,11 @@ export class Sound {
       ),
       // Ball knocking around the pocket jaws / leather liner.
       rattle: v(4, () =>
-        this.render(0.12, [
-          [680, 0.8, 0.02],
-          [1320, 0.55, 0.014],
-          [2450, 0.35, 0.01],
-          [3180, 0.3, 0.01],
-        ], { amp: 1.0, dur: 0.004, tone: 0.5 }, 0.08)
+        this.render(0.08, [
+          [690, 0.5, 0.012],
+          [1340, 0.35, 0.006],
+          [3300, 0.15, 0.0018],
+        ], { pulse: 0.0006, amp: 1.4 }, 0.08)
       ),
       ui: [
         this.render(0.05, [
@@ -270,7 +290,8 @@ export class Sound {
     if (kind === 'ball') {
       if (s < 0.02) return;
       const a = Math.min(1, Math.pow(s / 3.2, 0.75));
-      this.play(this.samples.ball, { when, gain: 0.08 + 0.92 * a, bright: 0.35 + 0.65 * Math.sqrt(a), pan, rate: 0.98 + 0.05 * a });
+      const set = s < 0.6 ? this.samples.ballSoft : s < 2 ? this.samples.ballMed : this.samples.ball;
+      this.play(set, { when, gain: 0.1 + 0.9 * a, bright: 0.45 + 0.55 * Math.sqrt(a), pan });
     } else if (kind === 'cue') {
       const a = Math.min(1, Math.pow(s / 6, 0.7));
       this.play(this.samples.cue, { when, gain: 0.2 + 0.7 * a, bright: 0.3 + 0.7 * a, pan });
