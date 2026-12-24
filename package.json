@@ -11,6 +11,7 @@
     "@capacitor/android": "6.1.2",
     "@capacitor/cli": "6.1.2",
     "@capacitor/core": "6.1.2",
+    "@capacitor/haptics": "6.0.2",
     "three": "0.160.0"
   }
 }

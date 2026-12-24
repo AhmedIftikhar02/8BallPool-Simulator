@@ -286,6 +286,32 @@ export class Hud {
       setTimeout(() => $('name-0').focus(), 50);
     });
     on('setup-close', () => ($('setup').hidden = true));
+    // ---- vs computer
+    const levelNotes = {
+      easy: 'Relaxed: picks simple shots and misses now and then.',
+      medium: 'Solid club player: plans its shots, sometimes leaves you a chance.',
+      hard: 'Checks dozens of shots on the real physics, uses spin for position and rarely misses.',
+    };
+    const showLevel = (lv) => {
+      document.querySelectorAll('.ai-levels button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.level === lv)));
+      $('ai-level-note').textContent = levelNotes[lv];
+    };
+    on('menu-ai', () => {
+      const s = this.cb.getSettings();
+      $('ai-name').value = s.playerName || 'Player 1';
+      showLevel(s.aiLevel || 'medium');
+      $('ai-setup').hidden = false;
+    });
+    on('ai-close', () => ($('ai-setup').hidden = true));
+    document.querySelectorAll('.ai-levels button').forEach((b) => b.addEventListener('click', () => showLevel(b.dataset.level)));
+    $('ai-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = $('ai-name').value.trim() || 'Player 1';
+      const level = document.querySelector('.ai-levels button[aria-pressed="true"]')?.dataset.level || 'medium';
+      this.cb.onSettingsChange({ aiLevel: level, playerName: name });
+      $('ai-setup').hidden = true;
+      this.cb.onStartAiMatch(name, level);
+    });
     $('setup-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const n0 = $('name-0').value.trim() || 'Player 1';
@@ -572,7 +598,7 @@ export class Hud {
   }
 
   hideMatchOverlays() {
-    for (const id of ['handover', 'decision', 'gameover', 'setup']) $(id).hidden = true;
+    for (const id of ['handover', 'decision', 'gameover', 'setup', 'ai-setup']) $(id).hidden = true;
   }
 
   setFps(text) {
@@ -664,6 +690,10 @@ export class Hud {
     } else if (tab === 'audio') {
       range('Sound effects', s.sfxVolume, 0, 1, 0.05, pct, (v) => set({ sfxVolume: v }), 'set-sfx');
       range('Music', s.musicVolume, 0, 1, 0.05, pct, (v) => set({ musicVolume: v }), 'set-music');
+      seg('Vibration (phones)', 'vibration', [
+        [true, 'On'],
+        [false, 'Off'],
+      ]);
     } else if (tab === 'controls') {
       range('Aim sensitivity (drag on table)', s.aimSensitivity, 0.25, 2.5, 0.05, mult, (v) => set({ aimSensitivity: v }), 'set-aim');
       range('Fine aim sensitivity', s.fineAimSensitivity, 0.25, 3, 0.05, mult, (v) => set({ fineAimSensitivity: v }), 'set-fine');

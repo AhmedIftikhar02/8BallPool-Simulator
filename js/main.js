@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { IS_MOBILE } from './render/device.js';
 import { mergeStaticMeshes } from './render/merge-static.js';
 import { lockLandscape, landscapeHeld } from './ui/orientation.js';
+import { Haptics } from './ui/haptics.js';
 
 function start(saved = {}) {
   const settings = loadSettings();
@@ -22,11 +23,12 @@ function start(saved = {}) {
   const sound = new Sound();
   sound.setSfxVolume(settings.sfxVolume);
   sound.musicVolume = settings.musicVolume;
+  const haptics = new Haptics(settings);
 
   let game = null;
   const hud = new Hud({
     canShoot: () => game.canShoot(),
-    canEditSpin: () => game.phase === 'aim',
+    canEditSpin: () => game.phase === 'aim' && !game.aiTurn,
     onPowerStart: () => game.powerStart(),
     onPowerChange: () => {},
     onPowerRelease: (cancel) => game.powerRelease(cancel),
@@ -63,10 +65,21 @@ function start(saved = {}) {
       rig.setMode(game.overview ? 'overview' : 'aim');
       hud.maybeShowGuide();
     },
+    onStartAiMatch: (name, level) => {
+      sound.unlock();
+      hud.showMenu(false);
+      hud.showHud(true);
+      game.startMatch([name, `Computer · ${{ easy: 'Easy', medium: 'Medium', hard: 'Hard' }[level]}`], 0, level);
+      rig.setMode(game.overview ? 'overview' : 'aim');
+      hud.maybeShowGuide();
+    },
     onMainMenu: () => {
       pause(false);
       hud.hideMatchOverlays();
       game.blocked = false;
+      game.aiToken++;
+      game.aiAim = null;
+      game.ai = null;
       marker.visible = false;
       game.drill = null;
       game.drillVisual(null);
@@ -88,7 +101,7 @@ function start(saved = {}) {
   const cue = new CueView(view.scene);
   const aimLine = new AimLine(view.scene);
   const rig = new CameraRig(view.camera);
-  game = new GameController({ view, balls, cue, aimLine, rig, hud, sound, settings });
+  game = new GameController({ view, balls, cue, aimLine, rig, hud, sound, settings, haptics });
   view.scene.add(buildTableMesh(game.geom, settings.quality));
   // ~100 static table/room meshes → one per material (same picture, far fewer draw calls).
   const merged = mergeStaticMeshes(view.scene, ['ball-', 'contact-', 'cue', 'aim-line', 'cloth-bed']);
@@ -198,6 +211,7 @@ function start(saved = {}) {
       return true;
     }
     if (k === '?') return hud.showGuide(), true;
+    if (game.aiTurn) return false; // the computer is at the table
     if (!document.getElementById('pause').hidden || !document.getElementById('drills').hidden || !document.getElementById('guide').hidden || game.blocked) return false;
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
       const step = e.shiftKey ? 0.02 : 0.2;

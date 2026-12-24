@@ -147,6 +147,8 @@
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
   .seg button { background: transparent; border: 0; padding: 7px 11px; cursor: pointer; color: var(--muted); font: 600 12px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; }
   .seg button[aria-pressed="true"] { background: var(--gold-soft); color: var(--text); }
+  .ai-levels { display: flex; }
+  .ai-levels button { flex: 1; padding: 11px 8px; }
   .note { color: var(--muted); font-size: 12px; margin: 0; }
   .settings-foot { display: flex; gap: 10px; margin-top: 16px; }
   .settings-foot .btn { justify-content: center; }
@@ -363,6 +365,7 @@
         <p>9-ft table · physics-based simulation</p>
       </div>
       <div class="stack">
+        <button class="btn" id="menu-ai">Play vs Computer <small>8-ball · 3 levels</small></button>
         <button class="btn" id="menu-play">Play Game <small>2 players · same device</small></button>
         <button class="btn primary" id="menu-practice">Practice Mode <small>Solo table</small></button>
         <button class="btn" id="menu-settings">Settings</button>
@@ -396,6 +399,27 @@
         <label class="field"><span>Player 1 · breaks first</span><input id="name-0" maxlength="16" value="Player 1" autocomplete="off"></label>
         <label class="field"><span>Player 2</span><input id="name-1" maxlength="16" value="Player 2" autocomplete="off"></label>
         <p class="note">WPA 8-ball. Only the 8-ball is called. Fouls give ball in hand anywhere.</p>
+        <button class="btn primary" type="submit" style="justify-content:center">Start match</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Match against the computer -->
+  <div class="overlay menu-bg" id="ai-setup" hidden>
+    <form class="card" id="ai-form">
+      <div class="panel-head"><h2>Play vs Computer</h2>
+        <button class="icon-btn" type="button" id="ai-close" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="stack">
+        <label class="field"><span>Your name · you break first</span><input id="ai-name" maxlength="16" value="Player 1" autocomplete="off"></label>
+        <div class="field"><span>Difficulty</span>
+          <div class="seg ai-levels" role="group" aria-label="Difficulty">
+            <button type="button" data-level="easy" aria-pressed="false">Easy</button>
+            <button type="button" data-level="medium" aria-pressed="true">Medium</button>
+            <button type="button" data-level="hard" aria-pressed="false">Hard</button>
+          </div>
+        </div>
+        <p class="note" id="ai-level-note"></p>
         <button class="btn primary" type="submit" style="justify-content:center">Start match</button>
       </div>
     </form>

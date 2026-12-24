@@ -6,6 +6,7 @@ import { rackPositions, cueBallStart } from './rack.js';
 import { EightBallRules, shotRecordFromEvents, DECISION_OPTIONS } from './rules.js';
 import { DRILLS, prepareVariation, judgeDrill, drillKey } from './drills.js';
 import { statFor, recordAttempt, saveSetup } from './practice-store.js';
+import { AiClient } from '../ai/ai-player.js';
 
 const DEG = Math.PI / 180;
 const CUE_GAP = 0.012; // resting tip distance behind the ball (m)
@@ -18,7 +19,7 @@ const MAX_STEPS_PER_FRAME = 120;
  * on top of this (next milestone).
  */
 export class GameController {
-  constructor({ view, balls, cue, aimLine, rig, hud, sound, settings }) {
+  constructor({ view, balls, cue, aimLine, rig, hud, sound, settings, haptics }) {
     this.view = view;
     this.ballsView = balls;
     this.cue = cue;
@@ -26,6 +27,7 @@ export class GameController {
     this.rig = rig;
     this.hud = hud;
     this.sound = sound;
+    this.haptics = haptics || null;
     this.settings = settings;
 
     this.geom = buildTableGeometry();
@@ -50,6 +52,15 @@ export class GameController {
     this.pocketMarker = null; // set by main: (pocket|null) => void
     this.drillVisual = null; // set by main: (prepared|null) => void
     this.drill = null; // prepared drill variation while a drill is running
+    this.ai = null; // { player, level } when playing the computer
+    this.aiClient = null;
+    this.aiAim = null; // aiming / stroke animation of the computer's shot
+    this.aiToken = 0;
+  }
+
+  /** Whether the computer is the player at the table right now. */
+  get aiTurn() {
+    return !!(this.ai && this.rules && this.rules.current === this.ai.player && this.rules.winner === null);
   }
 
   // ---------------------------------------------------------------- drills
@@ -138,6 +149,9 @@ export class GameController {
   startPractice() {
     this.mode = 'practice';
     this.rules = null;
+    this.ai = null;
+    this.aiAim = null;
+    this.aiToken++;
     this.blocked = false;
     this.clearDrill();
     this.rerack();
@@ -145,10 +159,14 @@ export class GameController {
     this.hud.setMode('practice');
   }
 
-  /** Start a local two-player 8-ball match. */
-  startMatch(names, breaker = 0) {
+  /** Start a local 8-ball match; with aiLevel, player 2 is the computer. */
+  startMatch(names, breaker = 0, aiLevel = null) {
     this.mode = '2p';
     this.matchNames = names;
+    this.ai = aiLevel ? { player: 1, level: aiLevel } : null;
+    if (this.ai && !this.aiClient) this.aiClient = new AiClient();
+    this.aiAim = null;
+    this.aiToken++;
     this.rules = new EightBallRules(names, breaker);
     this.blocked = false;
     this.clearDrill();
@@ -159,7 +177,7 @@ export class GameController {
 
   rematch() {
     const nextBreaker = this.rules ? 1 - this.rules.breaker : 0;
-    this.startMatch(this.matchNames, nextBreaker);
+    this.startMatch(this.matchNames, nextBreaker, this.ai ? this.ai.level : null);
   }
 
   rerack() {
@@ -185,7 +203,7 @@ export class GameController {
 
   // ---------------------------------------------------------------- aiming
   canAim() {
-    return this.phase === 'aim';
+    return this.phase === 'aim' && !this.aiTurn;
   }
 
   aimDrag(dx, fine, pointerType) {
@@ -245,7 +263,8 @@ export class GameController {
   }
 
   // --------------------------------------------------------------- shooting
-  canShoot() {
+  canShoot(byAi = false) {
+    if (this.aiTurn && !byAi) return false;
     if (this.phase !== 'aim' || this.blocked || !this.cueBall || !this.cueBall.onTable) return false;
     if (this.rules && this.rules.needsCall(this.objectBallsOnTable()) && this.rules.calledPocket === null) return false;
     return true;
@@ -257,7 +276,7 @@ export class GameController {
 
   /** Tap near a pocket to nominate it for the 8-ball. */
   pickPocket([x, y]) {
-    if (!this.rules || this.phase !== 'aim' || this.blocked) return false;
+    if (!this.rules || this.phase !== 'aim' || this.blocked || this.aiTurn) return false;
     if (!this.rules.needsCall(this.objectBallsOnTable())) return false;
     let best = null;
     let bd = 0.16;
@@ -286,8 +305,8 @@ export class GameController {
     this.shoot();
   }
 
-  shoot(power = this.hud.power) {
-    if (!this.canShoot() || power < 0.01) return;
+  shoot(power = this.hud.power, byAi = false) {
+    if (!this.canShoot(byAi) || power < 0.01) return;
     this.updateElevation();
     const cueSpeed = powerToCueSpeed(power, this.world.params);
     this.preShot = {
@@ -305,6 +324,7 @@ export class GameController {
     // forward stroke: accelerate from rest to cueSpeed over the pull distance
     const duration = Math.min(0.6, Math.max(0.06, (2 * pull) / Math.max(cueSpeed, 0.3)));
     this.stroke = { t: 0, duration, pull, cueSpeed, follow: 0, power };
+    this.strokePower = power;
     this.phase = 'stroke';
     this.setTool(null);
   }
@@ -321,6 +341,7 @@ export class GameController {
     this.world.applyStrike(0, s);
     this.lastShot = { ...shot, launch: Math.hypot(s.vx, s.vy) };
     this.sound.hit('cue', this.stroke.cueSpeed);
+    if (this.haptics) this.haptics.strike(this.strokePower || 0.5);
     if (this.settings.afterShotCamera === 'overview') this.rig.setMode('overview');
   }
 
@@ -359,13 +380,13 @@ export class GameController {
   }
 
   toggleTool(tool) {
-    if (this.phase !== 'aim' || this.blocked) return;
+    if (this.phase !== 'aim' || this.blocked || this.aiTurn) return;
     if (this.mode === '2p' && (tool === 'edit' || !this.rules.ballInHand)) return;
     this.setTool(this.tool === tool ? null : tool);
   }
 
   pickBall([x, y]) {
-    if (this.phase !== 'aim' || this.blocked) return null;
+    if (this.phase !== 'aim' || this.blocked || this.aiTurn) return null;
     if (this.pickPocket([x, y])) return null;
     // In a match, the cue ball can always be grabbed while ball in hand.
     if (this.rules && this.rules.ballInHand && !this.tool) this.setTool('place');
@@ -406,6 +427,7 @@ export class GameController {
   // ------------------------------------------------------------- per frame
   update(dt) {
     const w = this.world;
+    if (this.aiAim) this.updateAiAim(dt);
     if (this.phase === 'stroke') this.updateStroke(dt);
     if (this.phase === 'rolling' || (this.stroke && this.stroke.struck)) {
       this.acc += dt;
@@ -522,6 +544,7 @@ export class GameController {
       const b = e.a !== undefined ? this.world.ball(e.a) : null;
       const x = e.x !== undefined ? e.x : b ? b.x : 0;
       this.sound.hit(e.type, e.speed || 0, { offset: e.time - now, x });
+      if (this.haptics) this.haptics.event(e);
     }
     ev.length = 0;
   }
@@ -579,6 +602,7 @@ export class GameController {
     if (out.gameOver) {
       this.blocked = true;
       this.setTool(null);
+      if (this.haptics) this.haptics.pattern(this.ai && out.winner === this.ai.player ? ['heavy'] : ['medium', 110, 'medium', 110, 'heavy']);
       this.hud.showGameOver(r.players[out.winner].name, out.reasons[0], () => this.rematch());
       return;
     }
@@ -590,6 +614,15 @@ export class GameController {
         eightBreak: '8-ball on the break',
         eightBreakScratch: '8-ball on the break with a scratch',
       };
+      if (this.ai && d.chooser === this.ai.player) {
+        // The computer takes the table (or re-spots the 8) and plays on.
+        const pick = d.kind === 'illegalBreak' ? 'accept' : 'respot';
+        const label = DECISION_OPTIONS[d.kind].find(([k]) => k === pick)[1];
+        this.hud.toast(`${titles[d.kind]} — ${r.players[d.chooser].name}: ${label}`, 2600);
+        const token = this.aiToken;
+        setTimeout(() => token === this.aiToken && this.applyDecision(out, pick), 1200);
+        return;
+      }
       this.hud.showDecision(r.players[d.chooser].name, titles[d.kind], out.reasons.join('. '), DECISION_OPTIONS[d.kind], (opt) => this.applyDecision(out, opt));
       return;
     }
@@ -650,13 +683,84 @@ export class GameController {
     const cb = this.cueBall;
     if (!out.continueTurn) this.heading = Math.atan2(-cb.y, (cb.x < 0 ? this.geom.footSpot[0] : -this.geom.footSpot[0]) - cb.x);
     const reason = out.reasons.join('. ');
-    const handover = !out.continueTurn && this.settings.turnHandover;
+    const handover = !out.continueTurn && this.settings.turnHandover && !this.ai;
+    if (out.foul && this.haptics) this.haptics.pattern(['light', 90, 'light']);
     if (handover) {
       this.blocked = true;
       const sub = r.ballInHand === 'anywhere' ? 'Ball in hand anywhere' : r.ballInHand === 'kitchen' ? 'Ball in hand behind the head string' : player.group ? `You are on ${r.needsCall(onTable) ? 'the 8-ball' : player.group}` : 'Table is open';
       this.hud.showHandover(player.name, reason, sub, () => (this.blocked = false));
     } else {
       this.hud.toast(out.foul ? `Foul — ${out.reasons[0]}` : out.continueTurn && !out.first ? `${player.name} continues` : `${player.name} to shoot`);
+    }
+    if (this.aiTurn) this.startAiTurn();
+  }
+
+  // ------------------------------------------------------- computer player
+  async startAiTurn() {
+    const token = ++this.aiToken;
+    const r = this.rules;
+    this.setTool(null);
+    this.hud.setHint(`${r.player.name} is thinking…`);
+    const state = {
+      snap: this.world.snapshot(),
+      params: { ...this.world.params },
+      rules: JSON.parse(JSON.stringify(r)),
+      elevationDeg: this.settings.defaultElevation,
+    };
+    let shot;
+    try {
+      [shot] = await Promise.all([this.aiClient.plan(state, this.ai.level), new Promise((res) => setTimeout(res, 650))]);
+    } catch (err) {
+      console.warn('AI planner failed', err);
+      shot = { cue: null, heading: this.heading, power: 0.35, tipX: 0, tipY: 0, calledPocket: null };
+    }
+    // The match may have been left, paused into the menu or restarted meanwhile.
+    if (token !== this.aiToken || !this.aiTurn || this.phase !== 'aim') return;
+    if (shot.cue && r.ballInHand) {
+      const [x, y] = shot.cue;
+      const okKitchen = r.ballInHand !== 'kitchen' || x < this.geom.headString;
+      if (okKitchen && this.world.isFreeSpot(x, y, 0)) this.cueBall.place(x, y, this.R);
+    }
+    if (r.needsCall(this.objectBallsOnTable())) {
+      const p = this.geom.pockets.find((q) => q.id === shot.calledPocket) || this.geom.pockets[0];
+      r.calledPocket = p.id;
+      this.pocketMarker && this.pocketMarker(p);
+    }
+    this.hud.setTip(shot.tipX || 0, shot.tipY || 0);
+    this.hud.setHint('');
+    // turn the shortest way round to the chosen line
+    let to = shot.heading;
+    while (to - this.heading > Math.PI) to -= 2 * Math.PI;
+    while (to - this.heading < -Math.PI) to += 2 * Math.PI;
+    const turn = Math.abs(to - this.heading);
+    this.aiAim = { token, t: 0, from: this.heading, to, aimTime: 0.45 + Math.min(1, turn / Math.PI) * 0.7, power: shot.power };
+  }
+
+  /** Animate the computer lining up, drawing the cue back, then striking. */
+  updateAiAim(dt) {
+    const a = this.aiAim;
+    if (a.token !== this.aiToken || this.phase !== 'aim' || !this.aiTurn) {
+      this.aiAim = null;
+      this.pulling = false;
+      return;
+    }
+    a.t += dt;
+    const u = Math.min(1, a.t / a.aimTime);
+    const e = u * u * (3 - 2 * u);
+    this.heading = a.from + (a.to - a.from) * e;
+    const pullStart = a.aimTime + 0.25;
+    const pullTime = 0.35 + 0.35 * a.power;
+    if (a.t > pullStart) {
+      const k = Math.min(1, (a.t - pullStart) / pullTime);
+      this.pulling = true;
+      this.hud.setPower(a.power * k);
+      if (k >= 1 && a.t > pullStart + pullTime + 0.15) {
+        this.aiAim = null;
+        this.pulling = false;
+        this.heading = a.to;
+        this.shoot(a.power, true);
+        this.hud.setPower(0);
+      }
     }
   }
 
