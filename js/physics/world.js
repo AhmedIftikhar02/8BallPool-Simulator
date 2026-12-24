@@ -602,7 +602,7 @@ export class PhysicsWorld {
           const along = cx * s.tx + cy * s.ty;
           if (along >= 0 && along <= s.len) {
             bestT = t;
-            hit = { kind: 'cushion' };
+            hit = { kind: 'cushion', nx: s.nx, ny: s.ny };
           }
         }
       }
@@ -619,7 +619,11 @@ export class PhysicsWorld {
         const t = along - Math.sqrt(r * r - perp2);
         if (t > 0 && t < bestT) {
           bestT = t;
-          hit = { kind: 'cushion' };
+          // rounded jaw tip: the normal points from the tip to the ball centre
+          const qx = fromX + dirX * t - ex;
+          const qy = fromY + dirY * t - ey;
+          const ql = Math.hypot(qx, qy) || 1;
+          hit = { kind: 'cushion', nx: qx / ql, ny: qy / ql };
         }
       }
     }

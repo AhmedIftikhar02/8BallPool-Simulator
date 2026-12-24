@@ -450,9 +450,9 @@ export class GameController {
       const c = Math.cos(this.heading);
       const s = Math.sin(this.heading);
       const hit = w.castCueBall(cb.x, cb.y, c, s, 0);
+      this.aimLine.setMode(this.settings.aimGuide);
       this.aimLine.visible = true;
-      this.aimLine.setWidthForDistance(this.rig.distance);
-      this.aimLine.update(cb.x, cb.y, this.heading, this.R, hit ? hit.t : 3);
+      this.aimLine.update(cb.x, cb.y, this.heading, this.R, hit, hit && hit.kind === 'ball' ? w.ball(hit.ballId) : null);
       const pull = this.pulling ? this.hud.power * MAX_PULL : 0;
       this.poseCue(CUE_GAP + pull);
       this.cue.visible = true;

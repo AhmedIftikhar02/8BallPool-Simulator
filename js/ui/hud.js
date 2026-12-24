@@ -695,6 +695,12 @@ export class Hud {
         [false, 'Off'],
       ]);
     } else if (tab === 'controls') {
+      seg('Aim guide', 'aimGuide', [
+        ['none', 'None'],
+        ['standard', 'Standard'],
+        ['guide', 'Guideline'],
+      ]);
+      body.append(el('p', 'note', 'None: no line at all, aim by eye like on a real table. Standard: a line to the first ball or cushion. Guideline: also shows the ghost ball, where the object ball goes and where the cue ball glances off (straight-line geometry: spin and speed are up to you).'));
       range('Aim sensitivity (drag on table)', s.aimSensitivity, 0.25, 2.5, 0.05, mult, (v) => set({ aimSensitivity: v }), 'set-aim');
       range('Fine aim sensitivity', s.fineAimSensitivity, 0.25, 3, 0.05, mult, (v) => set({ fineAimSensitivity: v }), 'set-fine');
       range('Camera zoom sensitivity', s.zoomSensitivity, 0.25, 2.5, 0.05, mult, (v) => set({ zoomSensitivity: v }), 'set-zoom');

@@ -10,10 +10,11 @@ export const DEFAULT_SETTINGS = {
   aimSensitivity: 1, // multiplier for drag aiming
   fineAimSensitivity: 1,
   zoomSensitivity: 1,
-  afterShotCamera: 'stay', // 'stay' | 'overview'
+  afterShotCamera: 'overview', // 'stay' | 'overview'
+  aimGuide: 'standard', // 'none' | 'standard' | 'guide'
   powerSide: 'right', // which edge holds the power control on touch screens
   showShotSpeed: true,
-  turnHandover: true, // hide the table between players in a local match
+  turnHandover: false, // hide the table between players in a local match
   showFps: false,
   vibration: true, // haptic feedback on hits, pots and fouls (phones)
   aiLevel: 'medium', // last difficulty picked against the computer
@@ -32,6 +33,13 @@ export function loadSettings() {
   }
   const s = { ...DEFAULT_SETTINGS, ...(stored || {}) };
   s.physics = { ...DEFAULT_PARAMS, ...((stored && stored.physics) || {}) };
+  // Revision 2 changed two defaults: table view after the shot on, the
+  // "Ready?" handover screen off. Apply them once to saved settings too.
+  if (stored && !(stored.rev >= 2)) {
+    s.afterShotCamera = 'overview';
+    s.turnHandover = false;
+  }
+  s.rev = 2;
   if (!stored || !('frameCap' in stored)) {
     const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
     s.frameCap = coarse || window.Capacitor ? 60 : 0;
