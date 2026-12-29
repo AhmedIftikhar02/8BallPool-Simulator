@@ -17,7 +17,14 @@
  * Audio starts only after the first user gesture, as browsers require.
  */
 
-const MAX_VOICES = 28;
+// Short buffers (most clacks are under 100 ms) free their voice quickly; the
+// cap only guards against pathological pile-ups. Hits that would be inaudible
+// in a cluster are skipped before they take a voice (see play()).
+const MAX_VOICES = 64;
+// Ball-ball contact time for a hard hit and its range (s). Measured contact
+// times for phenolic balls are 0.1-0.6 ms, about 0.25-0.3 ms typically, and
+// shorter for faster hits (Hertz contact: tau ~ v^-1/5).
+const CLACK_TAUS = [0.00052, 0.00041, 0.00033, 0.00027, 0.00022];
 
 export class Sound {
   constructor() {
@@ -33,15 +40,32 @@ export class Sound {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       const ctx = (this.ctx = new AC({ latencyHint: 'interactive' }));
+      // Mix bus with real headroom. A hard break fires dozens of clacks in a
+      // few milliseconds; summed at full level they went past 0 dBFS before
+      // the old compressor (2 ms attack) could react, and the output clipped:
+      // the cracked, stuttering sound on big collisions. Now: lower bus level,
+      // a fast limiter, and a soft-saturation stage that rounds any peak that
+      // still gets through instead of hard-clipping it.
       this.master = ctx.createGain();
-      // Limiter: a hard break fires dozens of hits within a few milliseconds.
+      this.master.gain.value = 0.95;
       const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -10;
-      comp.knee.value = 6;
-      comp.ratio.value = 8;
-      comp.attack.value = 0.002;
-      comp.release.value = 0.12;
-      this.master.connect(comp).connect(ctx.destination);
+      comp.threshold.value = -14;
+      comp.knee.value = 4;
+      comp.ratio.value = 14;
+      comp.attack.value = 0.0005;
+      comp.release.value = 0.09;
+      // A wave shaper clamps input beyond ±1, so feed it half level and let
+      // its curve (tanh, unity gain for small signals) cover ±2: anything
+      // up to twice full scale is rounded off smoothly, never hard-clipped.
+      const pre = ctx.createGain();
+      pre.gain.value = 0.5;
+      const soft = ctx.createWaveShaper();
+      const curve = new Float32Array(4097);
+      for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(2 * ((i / (curve.length - 1)) * 2 - 1));
+      soft.curve = curve;
+      soft.oversample = '4x';
+      this.master.connect(comp).connect(pre).connect(soft).connect(ctx.destination);
+      this.recent = []; // start times of recent impacts (density control)
 
       this.sfx = ctx.createGain();
       this.sfx.gain.value = this.sfxVolume;
@@ -129,6 +153,86 @@ export class Sound {
     return buf;
   }
 
+  /**
+   * Ball-on-ball clack, built from the physics of the collision:
+   *  1. the contact force is a Hertz pulse F(t) = sin(pi t / tau)^1.5 lasting
+   *     tau (0.2-0.5 ms); each ball's sudden acceleration radiates a pressure
+   *     wave that follows dF/dt, a sharp two-sided pulse - the "crack";
+   *  2. the pulse rings the resin balls' high modes (2.5-10 kHz), which phenolic
+   *     damps within a few milliseconds - the "clack" pitch;
+   *  3. how strongly each mode rings follows the force spectrum, so a soft
+   *     touch (long contact) is naturally dull and a hard hit bright;
+   *  4. a faint low "tock" and the reflection off the slate right under the
+   *     balls (a lowpassed echo ~1 ms later) give it body and place.
+   */
+  renderClack(tau) {
+    const sr = this.ctx.sampleRate;
+    const n = Math.ceil(0.09 * sr);
+    const buf = this.ctx.createBuffer(1, n, sr);
+    const d = buf.getChannelData(0);
+    // Smooth envelope of a half-sine force spectrum (1 at 0 Hz, falling as
+    // 1/(f tau)^2): a real contact is not a perfect half-sine, so its
+    // spectral nulls are filled in and only the overall roll-off matters.
+    const W = (f) => {
+      const x = 2 * f * tau;
+      return 1 / (1 + 0.6 * x * x);
+    };
+    // 1. contact pulses: dF/dt of the Hertz force, one per ball
+    const pn = Math.max(4, Math.round(tau * sr));
+    const F = new Float32Array(pn + 2);
+    for (let i = 0; i <= pn; i++) F[i] = Math.pow(Math.max(0, Math.sin((Math.PI * i) / pn)), 1.5); // max: sin(pi) can round below 0
+    const pulse = new Float32Array(pn + 1);
+    let pk = 0;
+    for (let i = 0; i <= pn; i++) {
+      pulse[i] = F[i + 1] - F[i];
+      pk = Math.max(pk, Math.abs(pulse[i]));
+    }
+    const addPulse = (o, a) => {
+      for (let i = 0; i <= pn && o + i < n; i++) d[o + i] += (a * pulse[i]) / pk;
+    };
+    const o2 = Math.round((0.00003 + Math.random() * 0.00005) * sr);
+    addPulse(0, 1);
+    addPulse(o2, 0.7);
+    // 2-3. resin ring, weighted by the force spectrum
+    const j = () => 1 + (Math.random() * 2 - 1) * 0.04;
+    const modes = [
+      [2900 * j(), 0.42, 0.0034],
+      [3950 * j(), 0.5, 0.003],
+      [5300 * j(), 0.46, 0.0026],
+      [7500 * j(), 0.36, 0.0019],
+      [10400 * j(), 0.22, 0.0012],
+      [640 * j(), 0.025, 0.005],
+      [205 * j(), 0.012, 0.01],
+    ];
+    const att = Math.max(1, Math.round(tau * sr));
+    for (const [f, a0, decay] of modes) {
+      // radiated pressure follows dF/dt, so the drive at f is f * |F(f)|
+      const a = a0 * (f > 1000 ? (f / 3000) * W(f) : 1);
+      const w = (2 * Math.PI * f) / sr;
+      const k = Math.exp(-1 / (decay * sr));
+      const ph = Math.random() * Math.PI * 2;
+      let env = a;
+      for (let i = 0; i < n && env > 1e-5; i++) {
+        d[i] += env * Math.min(1, i / att) * Math.sin(w * i + ph);
+        env *= k;
+      }
+    }
+    // 4. slate reflection: the first 3 ms again, ~1 ms later, softer and darker
+    const er = Math.round((0.0008 + Math.random() * 0.0004) * sr);
+    const len = Math.round(0.003 * sr);
+    let lp = 0;
+    // filtered from a copy so the echo does not feed itself
+    const src = d.slice(0, len);
+    for (let i = 0; i < len && er + i < n; i++) {
+      lp += 0.35 * (src[i] - lp);
+      d[er + i] += -0.28 * lp;
+    }
+    let peak = 0;
+    for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(d[i]));
+    if (peak > 0) for (let i = 0; i < n; i++) d[i] *= 0.9 / peak;
+    return buf;
+  }
+
   /** Several hits joined in time into one buffer (ball dropping into a pocket). */
   sequence(dur, parts) {
     const sr = this.ctx.sampleRate;
@@ -147,28 +251,9 @@ export class Sound {
 
   buildSamples() {
     const v = (count, make) => Array.from({ length: count }, make);
-    // Phenolic ball on ball. Not a ringing sound: the resin damps the
-    // ball's own vibration within ~2 ms, so what you hear is the contact
-    // pulse plus a short "tock" body and the room. Three hardness levels:
-    // a soft touch has a longer, duller contact than a hard hit.
-    const ballSet = (pulse, bright) =>
-      v(4, () =>
-        this.render(0.06, [
-          [3300 + 400 * bright, 0.3 * bright, 0.0018],
-          [6500, 0.16 * bright, 0.0009],
-          [1650, 0.22, 0.0025],
-          [190, 0.05, 0.01],
-        ], {
-          pulse,
-          amp: 1.6,
-          // both balls radiate; the second pulse arrives a hair later
-          pulses: [[0, 1], [0.00004 + Math.random() * 0.00006, -0.55]],
-        }, 0.05)
-      );
+    // Ball on ball: five hardness levels (contact times), four variants each.
     this.samples = {
-      ballSoft: ballSet(0.00052, 0.4),
-      ballMed: ballSet(0.00036, 0.75),
-      ball: ballSet(0.00026, 1),
+      clack: CLACK_TAUS.map((tau) => v(4, () => this.renderClack(tau))),
       // Leather tip on the cue ball: a duller, woody "tock" plus the cue
       // ball's own ring, quieter.
       cue: v(4, () =>
@@ -248,19 +333,25 @@ export class Sound {
 
   // ------------------------------------------------------------ playback
   play(list, { when = 0, gain = 1, bright = 1, pan = 0, rate = 1 } = {}) {
-    if (!list || this.voices >= MAX_VOICES) return;
+    if (!list || this.voices >= MAX_VOICES || gain < 0.02) return;
     const ctx = this.ctx;
     const t = Math.max(ctx.currentTime, when || ctx.currentTime);
     const src = ctx.createBufferSource();
     src.buffer = list[(Math.random() * list.length) | 0];
     src.playbackRate.value = rate * (0.97 + Math.random() * 0.06);
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 700 + 15000 * bright * bright;
-    lp.Q.value = 0.5;
     const g = ctx.createGain();
     g.gain.value = gain;
-    let node = src.connect(lp).connect(g);
+    let node = src;
+    // Darken softer hits; a full-brightness hit (the clacks carry their own
+    // brightness) skips the filter, one node less per voice.
+    if (bright < 0.98) {
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 700 + 15000 * bright * bright;
+      lp.Q.value = 0.5;
+      node = node.connect(lp);
+    }
+    node = node.connect(g);
     if (ctx.createStereoPanner) {
       const p = ctx.createStereoPanner();
       p.pan.value = Math.max(-0.8, Math.min(0.8, pan));
@@ -289,16 +380,17 @@ export class Sound {
     const s = Math.max(0, speed);
     if (kind === 'ball') {
       if (s < 0.02) return;
-      const a = Math.min(1, Math.pow(s / 3.2, 0.75));
-      const set = s < 0.6 ? this.samples.ballSoft : s < 2 ? this.samples.ballMed : this.samples.ball;
-      this.play(set, { when, gain: 0.1 + 0.9 * a, bright: 0.45 + 0.55 * Math.sqrt(a), pan });
+      // loudness ~ impact speed (perceptually compressed); contact time picks the sample
+      const a = Math.min(1, Math.pow(s / 3.5, 0.7));
+      const level = Math.min(CLACK_TAUS.length - 1, Math.max(0, Math.round(Math.log2(Math.max(s, 0.05) / 0.15) * 1.05)));
+      this.play(this.samples.clack[level], { when, gain: (0.06 + 0.62 * a) * this.density(when), bright: 1, pan });
     } else if (kind === 'cue') {
       const a = Math.min(1, Math.pow(s / 6, 0.7));
       this.play(this.samples.cue, { when, gain: 0.2 + 0.7 * a, bright: 0.3 + 0.7 * a, pan });
     } else if (kind === 'cushion') {
       if (s < 0.05) return;
       const a = Math.min(1, Math.pow(s / 3, 0.8));
-      this.play(this.samples.cushion, { when, gain: 0.1 + 0.85 * a, bright: 0.25 + 0.5 * a, pan });
+      this.play(this.samples.cushion, { when, gain: (0.08 + 0.55 * a) * this.density(when), bright: 0.25 + 0.5 * a, pan });
     } else if (kind === 'pocketWall') {
       const a = Math.min(1, s / 2.5);
       this.play(this.samples.rattle, { when, gain: 0.15 + 0.6 * a, bright: 0.4 + 0.6 * a, pan });
@@ -307,6 +399,19 @@ export class Sound {
     }
     // 'pocket' (crossing into the opening) is silent: the jaw rattle and the
     // drop carry the sound.
+  }
+
+  /**
+   * Gain factor for an impact at time t: when many land together (a break),
+   * each one is played a little softer, the way the ear hears a cluster as
+   * one bigger event, so the sum stays clean instead of piling up.
+   */
+  density(t) {
+    const r = this.recent;
+    while (r.length && r[0] < t - 0.035) r.shift();
+    r.push(t);
+    const k = r.length;
+    return k <= 2 ? 1 : 1 / Math.sqrt(1 + 0.45 * (k - 2));
   }
 
   /** Soft click for menu and HUD buttons. */
