@@ -23,11 +23,16 @@ const PEER_OPTIONS = {
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
       { urls: 'stun:stun.cloudflare.com:3478' },
-      // A TURN relay can be added here later for networks that block
-      // direct connections: { urls: 'turn:…', username: '…', credential: '…' }
     ],
   },
 };
+// TURN relay for networks that block direct phone-to-phone connections
+// (many mobile-data carriers and strict office / campus Wi-Fi). Filled in at
+// build time from the repository secrets TURN_URLS, TURN_USERNAME and
+// TURN_CREDENTIAL (see tools/build-web.sh); without them only STUN is used.
+const TURN_SERVERS = /*__TURN__*/ null;
+if (Array.isArray(TURN_SERVERS)) PEER_OPTIONS.config.iceServers.push(...TURN_SERVERS);
+export const HAS_RELAY = Array.isArray(TURN_SERVERS) && TURN_SERVERS.length > 0;
 const HEARTBEAT_MS = 2000;
 const TIMEOUT_MS = 7000;
 
@@ -154,7 +159,8 @@ export class OnlineLink {
         }
         reject(new Error(msg));
       };
-      const timer = setTimeout(() => fail('Could not connect. Try again, or put one of the phones on Wi-Fi'), 15000);
+      const tip = HAS_RELAY ? 'Try again' : 'Try again, or put one of the phones on Wi-Fi';
+      const timer = setTimeout(() => fail(`Could not connect. ${tip}`), HAS_RELAY ? 20000 : 15000);
       this.peer.once('error', (err) => {
         if (err.type === 'peer-unavailable') {
           clearTimeout(timer);
@@ -170,7 +176,7 @@ export class OnlineLink {
       });
       conn.on('error', () => {
         clearTimeout(timer);
-        fail('Connection failed. Try again, or put one of the phones on Wi-Fi');
+        fail(`Connection failed. ${tip}`);
       });
     });
   }

@@ -38,9 +38,15 @@ export class CueView {
       [1.33, 1.34, 0.0138, 0.0139, new THREE.MeshStandardMaterial({ color: 0xc9a45c, metalness: 0.9, roughness: 0.3 })],
       [1.34, CUE_LENGTH, 0.0139, 0.0145, new THREE.MeshPhysicalMaterial({ ...ebony, roughness: 1, clearcoat: 0.9, clearcoatRoughness: 0.08 })], // butt
     ];
+    this.materials = [];
+    this.opacity = 1;
     for (const [y0, y1, r0, r1, mat] of parts) {
       const geo = new THREE.CylinderGeometry(r1, r0, y1 - y0, IS_MOBILE ? 24 : 40, 1, false);
       geo.translate(0, (y0 + y1) / 2, 0);
+      // Transparent from the start (switching later would recompile the
+      // shaders mid-game); opacity stays 1 unless the cue nears the camera.
+      mat.transparent = true;
+      this.materials.push(mat);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = true;
       this.group.add(mesh);
@@ -65,6 +71,29 @@ export class CueView {
     this._dir.set(bx, bz, -by).normalize();
     this.group.quaternion.setFromUnitVectors(this._up, this._dir);
     this.group.position.set(contact[0] + bx * gap, contact[2] + bz * gap, -(contact[1] + by * gap));
+  }
+
+  /**
+   * Fade the cue out when it passes close to the camera (steep elevation
+   * shots), instead of filling the screen with the inside of the shaft.
+   */
+  fadeNear(camera) {
+    const g = this.group;
+    const cam = camera.position;
+    // closest point on the cue axis (tip at g.position, along this._dir)
+    const px = cam.x - g.position.x;
+    const py = cam.y - g.position.y;
+    const pz = cam.z - g.position.z;
+    const t = Math.min(CUE_LENGTH, Math.max(0, px * this._dir.x + py * this._dir.y + pz * this._dir.z));
+    const d = Math.hypot(px - this._dir.x * t, py - this._dir.y * t, pz - this._dir.z * t);
+    const o = Math.min(1, Math.max(0.12, (d - 0.03) / 0.09));
+    if (Math.abs(o - this.opacity) > 0.01) {
+      this.opacity = o;
+      for (const m of this.materials) {
+        m.opacity = o;
+        m.depthWrite = o > 0.99;
+      }
+    }
   }
 
   set visible(v) {

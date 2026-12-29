@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import { clothTexture, clothNormalMap, edgeShadowTexture } from './textures.js';
 import { woodMaps, leatherMaps, brushedMetalMaps } from './pbr.js';
 import { IS_MOBILE, MAX_TEX } from './device.js';
+import { REFLECT_LAYER } from './reflector.js';
+
+// The rail opening is cut this much wider than the pocket hole (the bevel
+// grows the rail shape by its bevelSize); liners and lips follow the opening.
+const RAIL_OPENING = 0.0095;
 
 /**
  * 3D model of the table, built from the same geometry the physics uses so
@@ -21,7 +26,7 @@ export function buildTableMesh(geom, quality) {
   const railTop = t.railHeight;
 
   // ---- Materials -----------------------------------------------------------
-  const clothTex = clothTexture('#0e5030');
+  const clothTex = clothTexture('#0b4529');
   clothTex.repeat.set(5, 5);
   const weave = clothNormalMap();
   weave.repeat.set(28, 28); // ≈3.5 cm tiles: fine twill visible up close only
@@ -61,14 +66,21 @@ export function buildTableMesh(geom, quality) {
   const lacquer = (props, cc, ccr) => (coat ? { ...props, clearcoat: cc, clearcoatRoughness: ccr } : { ...props, roughness: Math.min(props.roughness, 0.55) });
   const railWood = woodMaps({ size: texSize, seed: 3 });
   for (const tx of Object.values(railWood)) tx.repeat.set(0.75, 3);
-  const railMat = new Lacquer(lacquer({ ...railWood, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1, envMapIntensity: 0.55 }, 0.85, 0.1));
+  // Under a clear coat the grain is felt, not seen: keep the normal map faint.
+  const railMat = new Lacquer(lacquer({ ...railWood, normalScale: new THREE.Vector2(0.22, 0.22), roughness: 1.5, envMapIntensity: 0.7 }, 0.9, 0.06));
   const apronWood = woodMaps({ size: texSize / 2, seed: 9, dark: [34, 17, 9], light: [78, 42, 22] });
   for (const tx of Object.values(apronWood)) tx.repeat.set(0.75, 3);
-  const apronMat = new Lacquer(lacquer({ ...apronWood, roughness: 1, envMapIntensity: 0.4 }, 0.6, 0.2));
+  const apronMat = new Lacquer(lacquer({ ...apronWood, normalScale: new THREE.Vector2(0.2, 0.2), roughness: 1.5, envMapIntensity: 0.5 }, 0.7, 0.12));
   const leatherMaps_ = leatherMaps({ size: quality === 'low' ? 256 : 512 });
-  const leather = new THREE.MeshStandardMaterial({ ...leatherMaps_, roughness: 1, side: THREE.DoubleSide, envMapIntensity: 0.25 });
+  // Smooth, slightly worn black-brown pocket leather (fine pebble only).
+  // The pebble albedo read as carpet up close: keep only its fine relief.
+  delete leatherMaps_.map;
+  const leather = new THREE.MeshStandardMaterial({ ...leatherMaps_, normalScale: new THREE.Vector2(0.25, 0.25), color: 0x2a1c14, roughness: 0.8, side: THREE.DoubleSide, envMapIntensity: 0.4 });
   const brushed = brushedMetalMaps();
-  const brass = new THREE.MeshStandardMaterial({ color: 0xc19a5b, metalness: 1, roughness: 1, ...brushed, envMapIntensity: 1.1 });
+  // Aged satin brass: darker base and a soft (not mirror) sheen, so the lamp
+  // reads as a warm glint instead of blowing the casting out to white.
+  delete brushed.roughnessMap;
+  const brass = new THREE.MeshStandardMaterial({ color: 0x4f3b22, metalness: 1, roughness: 0.5, ...brushed, normalScale: new THREE.Vector2(0.4, 0.4), envMapIntensity: 0.8 });
   const pocketDark = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 1, side: THREE.DoubleSide });
   const pearl = new THREE.MeshStandardMaterial({ color: 0xf3ead6, roughness: 0.3, metalness: 0.1, emissive: 0x2a261d, envMapIntensity: 0.6 });
 
@@ -102,7 +114,9 @@ export function buildTableMesh(geom, quality) {
   }
   // Soft occlusion on the cloth along the foot of every cushion and jaw.
   for (const s of geom.segments) {
-    const strip = edgeStrip(s, 0.045);
+    // Jaw faces point into the pocket throat: a wide strip there would lay a
+    // dark wedge across the pocket opening, so they get a narrow one.
+    const strip = edgeStrip(s, s.kind === 'jaw' ? 0.012 : 0.045);
     const m = new THREE.Mesh(strip, edgeShadow);
     m.renderOrder = 1;
     group.add(m);
@@ -115,13 +129,14 @@ export function buildTableMesh(geom, quality) {
   const railShape = roundedRectShape(outerHX, outerHY, 0.05);
   // The bevel grows the shape by bevelSize, which also shrinks the pocket
   // openings; cut the rail's openings that much larger so the leather shows.
-  const railOutline = unionOutline(hx + depth, hy + depth, geom.pockets.map((p) => ({ ...p, radius: p.radius + 0.0095 })), outlineSamples);
+  const railOutline = unionOutline(hx + depth, hy + depth, geom.pockets.map((p) => ({ ...p, radius: p.radius + RAIL_OPENING })), outlineSamples);
   railShape.holes.push(new THREE.Path(railOutline));
   // Generous rounded edges (bevel) like a hand-finished rail.
   const rail = extrude(railShape, railTop + 0.035 - 0.024, railMat, { bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.009, bevelSegments: 6, curveSegments: 12 });
   rail.position.y = -0.035;
   rail.castShadow = shadows;
   rail.receiveShadow = true;
+  rail.layers.enable(REFLECT_LAYER);
   group.add(rail);
 
   // Apron and body below the rails
@@ -130,9 +145,11 @@ export function buildTableMesh(geom, quality) {
   const apron = extrude(apronShape, 0.16, apronMat, { curveSegments: 12 });
   apron.position.y = -0.2;
   apron.castShadow = shadows;
+  apron.layers.enable(REFLECT_LAYER);
   group.add(apron);
   const bottom = new THREE.Mesh(new THREE.BoxGeometry((outerHX - 0.02) * 2, 0.02, (outerHY - 0.02) * 2), apronMat);
   bottom.position.y = -0.2;
+  bottom.layers.enable(REFLECT_LAYER);
   group.add(bottom);
 
   // Legs
@@ -146,12 +163,14 @@ export function buildTableMesh(geom, quality) {
       leg.position.set(sx * (hx - 0.12), floorY + legH / 2, -sy * (hy - 0.05));
       leg.castShadow = shadows;
       leg.receiveShadow = true;
+      leg.layers.enable(REFLECT_LAYER);
       group.add(leg);
     }
   }
   // Cross beams
   const beam = new THREE.Mesh(new THREE.BoxGeometry(hx * 2 - 0.3, 0.12, 0.1), apronMat);
   beam.position.set(0, floorY + 0.25, 0);
+  beam.layers.enable(REFLECT_LAYER);
   group.add(beam);
 
   // ---- Pockets: liners above the bed, dark wells below -----------------------
@@ -163,18 +182,27 @@ export function buildTableMesh(geom, quality) {
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(p.x, -0.159, -p.y);
     group.add(floor);
-    const liner = arcWall(p, hx + depth - 0.002, hy + depth - 0.002, -0.004, railTop + 0.004);
+    // Leather liner just inside the rail opening. The rail's bevel pulls its
+    // cut wall in by bevelSize all the way down (to radius + 0.5 mm, and the
+    // straight edges to depth − 9 mm), so the liner sits at the hole radius
+    // and spans every part of the circle outside that shrunken rectangle;
+    // the old one stopped 7 mm short and left striped wood slivers showing
+    // beside the jaws. It runs from inside the slate hole to the rail top.
+    const linerR = p.radius - 0.0003;
+    const shrink = RAIL_OPENING + 0.0005;
+    const liner = arcWall(p, hx + depth - shrink, hy + depth - shrink, -0.03, railTop + 0.004, linerR);
     if (liner) group.add(new THREE.Mesh(liner, leather));
     // Rolled leather lip where the pocket meets the rail
-    for (const run of arcRuns(p, hx + depth - 0.002, hy + depth - 0.002, p.radius)) {
-      const pts = run.map((a) => new THREE.Vector3(p.x + Math.cos(a) * (p.radius + 0.003), railTop + 0.003, -(p.y + Math.sin(a) * (p.radius + 0.003))));
+    const lipR = linerR + 0.003;
+    for (const run of arcRuns(p, hx + depth - 0.002, hy + depth - 0.002, lipR)) {
+      const pts = run.map((a) => new THREE.Vector3(p.x + Math.cos(a) * lipR, railTop + 0.003, -(p.y + Math.sin(a) * lipR)));
       if (pts.length < 2) continue;
       const lip = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 2, 0.0065, 10, false), leather);
       lip.castShadow = shadows;
       group.add(lip);
     }
     // Brushed brass casting on the rail around the pocket
-    const plate = pocketPlate(p, hx + depth + 0.004, hy + depth + 0.004, p.radius + 0.008, p.radius + 0.045, railTop + 0.0002, railTop + 0.0028);
+    const plate = pocketPlate(p, hx + depth + 0.004, hy + depth + 0.004, lipR + 0.006, lipR + 0.034, railTop + 0.0002, railTop + 0.0026);
     if (plate) {
       const m = new THREE.Mesh(plate, brass);
       m.receiveShadow = true;
@@ -258,32 +286,48 @@ function cushionGeometry(polygon, noseH) {
       else tri(c, side[i], side[j]);
     }
   }
-  // Cushions on opposite rails run in opposite directions, which mirrors the
-  // winding. The top face (profile segment 4→5) must face up; if it does
-  // not, flip every triangle so all faces point outward.
-  const ti = 4 * 6 * 3; // first vertex of the top segment's first triangle
-  const ax = pos[ti + 3] - pos[ti];
-  const ay = pos[ti + 4] - pos[ti + 1];
-  const az = pos[ti + 5] - pos[ti + 2];
-  const bx = pos[ti + 6] - pos[ti];
-  const by = pos[ti + 7] - pos[ti + 1];
-  const bz = pos[ti + 8] - pos[ti + 2];
-  const upY = az * bx - ax * bz;
-  void ay;
-  void by;
-  if (upY < 0) {
-    for (let k = 0; k < pos.length; k += 9) {
+  // Make every triangle face outward. Cushions on opposite rails run in
+  // opposite directions, which mirrors the winding; the old fix flipped all
+  // faces by checking one, and on some cushions the jaw-end caps still faced
+  // inward: culled, they showed the dark rail cut behind them as black
+  // boxes at the pocket jaws. The solid is convex, so a face is outward when
+  // its normal points away from the solid's centre.
+  let mx = 0;
+  let my = 0;
+  let mz = 0;
+  const nv = pos.length / 3;
+  for (let k = 0; k < pos.length; k += 3) {
+    mx += pos[k];
+    my += pos[k + 1];
+    mz += pos[k + 2];
+  }
+  mx /= nv;
+  my /= nv;
+  mz /= nv;
+  for (let k = 0; k < pos.length; k += 9) {
+    const ax = pos[k + 3] - pos[k];
+    const ay = pos[k + 4] - pos[k + 1];
+    const az = pos[k + 5] - pos[k + 2];
+    const bx = pos[k + 6] - pos[k];
+    const by = pos[k + 7] - pos[k + 1];
+    const bz = pos[k + 8] - pos[k + 2];
+    const nx = ay * bz - az * by;
+    const ny = az * bx - ax * bz;
+    const nz = ax * by - ay * bx;
+    const cx = (pos[k] + pos[k + 3] + pos[k + 6]) / 3 - mx;
+    const cy = (pos[k + 1] + pos[k + 4] + pos[k + 7]) / 3 - my;
+    const cz = (pos[k + 2] + pos[k + 5] + pos[k + 8]) / 3 - mz;
+    if (nx * cx + ny * cy + nz * cz < 0) {
       for (let c = 0; c < 3; c++) {
         const tmp = pos[k + 3 + c];
         pos[k + 3 + c] = pos[k + 6 + c];
         pos[k + 6 + c] = tmp;
       }
-    }
-    for (let k = 0; k < uv.length; k += 6) {
+      const u = (k / 3) * 2;
       for (let c = 0; c < 2; c++) {
-        const tmp = uv[k + 2 + c];
-        uv[k + 2 + c] = uv[k + 4 + c];
-        uv[k + 4 + c] = tmp;
+        const tmp = uv[u + 2 + c];
+        uv[u + 2 + c] = uv[u + 4 + c];
+        uv[u + 4 + c] = tmp;
       }
     }
   }

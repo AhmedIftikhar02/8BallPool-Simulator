@@ -1,11 +1,30 @@
-# Android build workflow (to activate)
+# CI helpers
 
-GitHub only lets a workflow file be added by someone with the `workflow` permission,
-so `android.yml` waits here until it is moved to the repository's root `.github/workflows/`.
+Both workflows in `.github/workflows/` are active and run on every push to `main`:
 
-On github.com: open `ci/.github/workflows/android.yml` → pencil (Edit) → click at the very
-start of the file-name box and press **Backspace 3 times** (removes `workflows`, `.github`
-and `ci` from the path) → type `.github/workflows/android.yml` → **Commit changes**.
+- `pages.yml` builds the site with `tools/build-web.sh dist` and deploys it to GitHub Pages:
+  https://ahmediftikhar02.github.io/8BallPool-Simulator/
+- `android.yml` builds the Android APK with Capacitor, publishes it as the latest
+  release (`app-build-N`) and deletes older app builds, keeping the newest 3.
 
-The web version is already published by GitHub Pages ("Deploy from a branch", main / root):
-https://ahmediftikhar02.github.io/8BallPool-Simulator/
+Files used by the Android build:
+
+- `android/MainActivity.java` replaces Capacitor's generated activity: immersive
+  full screen (status bar and bottom navigation bar hidden, edge to edge under
+  the camera cutout, bars come back only briefly on an edge swipe).
+
+## Optional: TURN relay for online play
+
+Online 1v1 connects the two phones directly. Some networks (many mobile-data
+carriers, strict office or campus Wi-Fi) block direct connections; a TURN relay
+fixes that. Create one (for example a free Metered.ca or Twilio account) and add
+three repository secrets under Settings → Secrets and variables → Actions:
+
+| Secret | Example |
+|---|---|
+| `TURN_URLS` | `turn:global.relay.example.com:443?transport=tcp,turns:global.relay.example.com:443` |
+| `TURN_USERNAME` | the username from the provider |
+| `TURN_CREDENTIAL` | the password / credential from the provider |
+
+The next push builds them into the web and Android versions. Without them the
+game uses STUN only, as before.

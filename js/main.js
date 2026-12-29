@@ -1,4 +1,5 @@
-import { SceneView } from './render/scene.js';
+import { SceneView, QUALITY } from './render/scene.js';
+import { Particles } from './render/particles.js';
 import { buildTableMesh } from './render/table-mesh.js';
 import { BallsView } from './render/balls-view.js';
 import { CueView } from './render/cue-view.js';
@@ -18,6 +19,7 @@ import { Haptics } from './ui/haptics.js';
 import { OnlineUI } from './ui/online-ui.js';
 
 function start(saved = {}) {
+  document.body.classList.toggle('mobile', IS_MOBILE);
   const settings = loadSettings();
   const stage = document.getElementById('stage');
   const view = new SceneView(stage, settings.quality);
@@ -104,20 +106,46 @@ function start(saved = {}) {
   const aimLine = new AimLine(view.scene);
   const rig = new CameraRig(view.camera);
   game = new GameController({ view, balls, cue, aimLine, rig, hud, sound, settings, haptics });
+  const particles = new Particles(view.scene, { motes: (QUALITY[settings.quality] || QUALITY.high).motes });
+  game.particles = particles;
+  view.onResize = (heightPx) => particles.setViewport(heightPx, view.camera);
   view.scene.add(buildTableMesh(game.geom, settings.quality));
   // ~100 static table/room meshes → one per material (same picture, far fewer draw calls).
-  const merged = mergeStaticMeshes(view.scene, ['ball-', 'contact-', 'cue', 'aim-line', 'cloth-bed']);
+  const merged = mergeStaticMeshes(view.scene, ['ball-', 'contact-', 'cue', 'aim-line', 'cloth-bed', 'floor']);
   console.info(`Static meshes merged: ${merged.before} → ${merged.after}`);
-  view.bakeEnvironment(['ball-', 'contact-', 'cue', 'aim-line']);
-  if (IS_MOBILE) {
-    // Phones: the cloth's lighting is computed once here instead of every frame.
-    const bed = view.scene.getObjectByName('cloth-bed');
-    if (bed) {
-      const t0 = performance.now();
-      view.bakeSurface(bed, ...bed.userData.bakeExtent);
-      console.info(`Cloth lighting baked in ${Math.round(performance.now() - t0)} ms`);
+  // GPU-side bakes. They are redone if the WebGL context is lost and
+  // restored (phones do this when the app goes to the background), which
+  // otherwise leaves black environment and cloth textures behind.
+  let ballEnv = null;
+  function bakeGpu(restored) {
+    if (restored) view.rebuildEnvironment();
+    if (IS_MOBILE) {
+      // Phones: the cloth's lighting is computed once here instead of every frame.
+      const bed = view.scene.getObjectByName('cloth-bed');
+      if (bed) {
+        const t0 = performance.now();
+        view.bakeSurface(bed, ...bed.userData.bakeExtent);
+        console.info(`Cloth lighting baked in ${Math.round(performance.now() - t0)} ms`);
+      }
     }
+    // Balls reflect a probe baked on the table (cloth below, lamp above);
+    // everything else keeps the hall HDRI.
+    if (ballEnv) ballEnv.dispose();
+    ballEnv = view.bakeEnvironment(['ball-', 'contact-', 'cue', 'aim-line', 'particles']);
+    balls.setEnvMap(ballEnv);
   }
+  bakeGpu(false);
+  const canvasEl = view.renderer.domElement;
+  canvasEl.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault(); // allow the browser to restore it
+    console.warn('WebGL context lost');
+  });
+  canvasEl.addEventListener('webglcontextrestored', () => {
+    console.info('WebGL context restored: re-baking lighting');
+    bakeGpu(true);
+    view.renderer.shadowMap.needsUpdate = true;
+    markDirty(2000);
+  });
 
   // Gold ring on the rail marking the pocket called for the 8-ball.
   const marker = new THREE.Mesh(
@@ -365,8 +393,17 @@ function start(saved = {}) {
   const lastCam = new Float64Array(7).fill(NaN);
   let lastPhase = '';
   let dirtyUntil = performance.now() + 1500;
-  const markDirty = () => (dirtyUntil = performance.now() + 400);
-  for (const ev of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'resize']) window.addEventListener(ev, markDirty, { passive: true });
+  const markDirty = (ms = 400) => (dirtyUntil = Math.max(dirtyUntil, performance.now() + (typeof ms === 'number' ? ms : 400)));
+  for (const ev of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'resize']) window.addEventListener(ev, () => markDirty(), { passive: true });
+  // Coming back to the app (task switcher, lock screen, another tab) the
+  // browser may hand the canvas back empty. The idle table is not redrawn
+  // until something changes, so without this it stayed black until the
+  // player touched the screen.
+  const wake = () => markDirty(1500);
+  document.addEventListener('visibilitychange', () => !document.hidden && wake());
+  window.addEventListener('pageshow', wake);
+  window.addEventListener('focus', wake);
+  window.addEventListener('orientationchange', wake);
   view.renderer.shadowMap.autoUpdate = false;
   function changed(cur, prev) {
     let diff = false;
@@ -396,7 +433,7 @@ function start(saved = {}) {
     const phaseChanged = game.phase !== lastPhase;
     lastPhase = game.phase;
     const diff = changed(sceneSig, lastScene);
-    return diff || phaseChanged || game.world.isMoving() || game.phase !== 'aim';
+    return diff || phaseChanged || game.world.isMoving() || game.phase !== 'aim' || game.particles.active;
   }
   function cameraChangedNow() {
     const c = view.camera;
@@ -442,7 +479,11 @@ function start(saved = {}) {
     // costing GPU time, so phones stay cool and do not throttle.
     const sceneChanged = sceneChangedNow();
     const camChanged = cameraChangedNow();
-    if (sceneChanged || camChanged || now < dirtyUntil) {
+    const drawing = sceneChanged || camChanged || now < dirtyUntil;
+    particles.update(dt, drawing);
+    if (drawing) {
+      // the floor reflection only shows static objects: redo it when the camera moves
+      if (view.reflection && (camChanged || !view.reflection.valid)) view.updateReflection();
       // shadows only move when objects move, not when the camera does
       view.renderer.shadowMap.needsUpdate = sceneChanged || now < dirtyUntil;
       view.render();

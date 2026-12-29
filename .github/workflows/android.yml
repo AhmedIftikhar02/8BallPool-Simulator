@@ -35,6 +35,10 @@ jobs:
 
       - name: Assemble web assets (Three.js bundled for offline play)
         run: bash tools/build-web.sh www --bundle
+        env:
+          TURN_URLS: ${{ secrets.TURN_URLS }}
+          TURN_USERNAME: ${{ secrets.TURN_USERNAME }}
+          TURN_CREDENTIAL: ${{ secrets.TURN_CREDENTIAL }}
 
       - name: Create the Android project
         run: |
@@ -44,9 +48,15 @@ jobs:
           M=android/app/src/main/AndroidManifest.xml
           sed -i -E 's/<activity( |$)/<activity android:screenOrientation="sensorLandscape"\1/' "$M"
           grep -q 'screenOrientation="sensorLandscape"' "$M" || { echo "Landscape lock not applied"; cat "$M"; exit 1; }
-          # Full screen (no status bar) for the game activity's theme
+          # Full screen: immersive activity (status + navigation bar hidden,
+          # edge to edge under the cutout), see ci/android/MainActivity.java
+          A=android/app/src/main/java/com/poolsim/eightball/MainActivity.java
+          test -f "$A" || { echo "MainActivity not found"; find android/app/src/main/java; exit 1; }
+          cp ci/android/MainActivity.java "$A"
+          # Black window background and bars in the theme too (no white flash)
           S=android/app/src/main/res/values/styles.xml
-          sed -i 's#<item name="windowNoTitle">true</item>#<item name="windowNoTitle">true</item><item name="android:windowFullscreen">true</item><item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>#' "$S" || true
+          sed -i 's#<item name="windowNoTitle">true</item>#<item name="windowNoTitle">true</item><item name="android:windowFullscreen">true</item><item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item><item name="android:navigationBarColor">@android:color/black</item><item name="android:statusBarColor">@android:color/black</item><item name="android:windowBackground">@android:color/black</item>#' "$S"
+          grep -q 'navigationBarColor' "$S" || { echo "Theme patch not applied"; cat "$S"; exit 1; }
           # App icon (8-ball) for every density; drop the default adaptive icon
           RES=android/app/src/main/res
           rm -rf "$RES/mipmap-anydpi-v26"
@@ -78,3 +88,16 @@ jobs:
 
             Install: download `8BallPool-Simulator.apk` on your Android phone and open it.
             Android will ask to allow installs from this source (the app is not from the Play Store).
+
+      - name: Delete old app builds (keep the newest 3)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | startswith("app-build-"))] | sort_by(.createdAt) | reverse | .[3:] | .[].tagName' |
+          while read -r tag; do
+            if [ -n "$tag" ]; then
+              gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+              echo "Deleted $tag"
+            fi
+          done

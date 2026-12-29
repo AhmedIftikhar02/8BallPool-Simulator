@@ -1,23 +1,28 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { floorTexture, wallTexture } from './textures.js';
 import { IS_MOBILE } from './device.js';
+import { hallEnvironment } from './environment.js';
+import { installGrading } from './grading.js';
+import { PlanarReflection, REFLECT_LAYER } from './reflector.js';
 
 // minPixelRatio: the floor the adaptive resolution may drop to to hold the frame rate.
+// reflect: planar floor reflection render scale (0 = off); motes: dust motes in the lamp light.
 const DESKTOP_QUALITY = {
-  low: { pixelRatio: 1, minPixelRatio: 0.75, shadows: false, shadowSize: 512, antialias: false },
-  medium: { pixelRatio: 1.5, minPixelRatio: 1, shadows: true, shadowSize: 1024, antialias: true },
-  high: { pixelRatio: 2, minPixelRatio: 1, shadows: true, shadowSize: 2048, antialias: true },
+  low: { pixelRatio: 1, minPixelRatio: 0.75, shadows: false, shadowSize: 512, antialias: false, reflect: 0, motes: 0, envSize: 256 },
+  medium: { pixelRatio: 1.5, minPixelRatio: 1, shadows: true, shadowSize: 1024, antialias: true, reflect: 0.25, motes: 40, envSize: 512 },
+  high: { pixelRatio: 2, minPixelRatio: 1, shadows: true, shadowSize: 2048, antialias: true, reflect: 0.33, motes: 70, envSize: 512 },
 };
 // Phones: no real-time shadow map at all (each ball has a contact shadow and
 // the cloth lighting is baked once at load, see bakeSurface), and a fixed
 // render scale. Mobile GPUs pay for every pixel, so High keeps full PBR
 // materials and MSAA but renders at 1.75× instead of the screen's 2.5-3×.
+// The reflection only re-renders when the camera moves and draws a few merged
+// meshes at a fifth of the screen size, so phones keep it on High only.
 const MOBILE_QUALITY = {
-  low: { pixelRatio: 1, minPixelRatio: 0.75, shadows: false, shadowSize: 512, antialias: false },
-  medium: { pixelRatio: 1.4, minPixelRatio: 1, shadows: false, shadowSize: 512, antialias: true },
-  high: { pixelRatio: 1.75, minPixelRatio: 1.25, shadows: false, shadowSize: 512, antialias: true },
+  low: { pixelRatio: 1, minPixelRatio: 0.75, shadows: false, shadowSize: 512, antialias: false, reflect: 0, motes: 0, envSize: 256 },
+  medium: { pixelRatio: 1.4, minPixelRatio: 1, shadows: false, shadowSize: 512, antialias: true, reflect: 0, motes: 24, envSize: 256 },
+  high: { pixelRatio: 1.75, minPixelRatio: 1.25, shadows: false, shadowSize: 512, antialias: true, reflect: 0.2, motes: 36, envSize: 256 },
 };
 export const QUALITY = IS_MOBILE ? MOBILE_QUALITY : DESKTOP_QUALITY;
 
@@ -37,8 +42,10 @@ export class SceneView {
     this.slowWindows = 0;
     this.renderer.setPixelRatio(this.maxPixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.88;
+    // ACES filmic + colour grading in the same shader step (see grading.js).
+    installGrading();
+    this.renderer.toneMapping = THREE.CustomToneMapping;
+    this.renderer.toneMappingExposure = 0.8;
     this.renderer.shadowMap.enabled = q.shadows;
     this.renderer.shadowMap.type = IS_MOBILE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
@@ -47,12 +54,15 @@ export class SceneView {
     this.scene.background = new THREE.Color(0x0b0d0c);
     this.scene.fog = new THREE.Fog(0x0b0d0c, 6, 14);
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    // HDRI image-based lighting of the hall (generated on the device).
+    this.envSize = q.envSize;
+    this.scene.environment = hallEnvironment(this.renderer, q.envSize).env;
 
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.01, 40);
+    this.reflection = null;
     this.buildRoom();
     this.buildLights(q);
+    if (q.reflect > 0) this.reflection = new PlanarReflection(this.renderer, this.floor, { scale: q.reflect, strength: IS_MOBILE ? 0.3 : 0.38 });
     this.resize();
   }
 
@@ -64,11 +74,13 @@ export class SceneView {
       new THREE.PlaneGeometry(16, 16),
       IS_MOBILE
         ? new THREE.MeshLambertMaterial({ map: ftex })
-        : new THREE.MeshStandardMaterial({ map: ftex, roughness: 0.7, metalness: 0, envMapIntensity: 0.15 })
+        : new THREE.MeshStandardMaterial({ map: ftex, roughness: 0.55, metalness: 0, envMapIntensity: 0.25 })
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = floorY;
     floor.receiveShadow = true;
+    floor.name = 'floor';
+    this.floor = floor;
     this.scene.add(floor);
 
     // Walls with low wainscot panels
@@ -89,11 +101,13 @@ export class SceneView {
       const wall = new THREE.Mesh(new THREE.PlaneGeometry(len, h), wallMat);
       wall.position.set(x, floorY + h / 2, z);
       wall.rotation.y = ry;
+      wall.layers.enable(REFLECT_LAYER);
       this.scene.add(wall);
       const panel = new THREE.Mesh(new THREE.PlaneGeometry(len, 1.0), panelMat);
       panel.position.set(x, floorY + 0.5, z);
       panel.rotation.y = ry;
       panel.translateZ(0.01);
+      panel.layers.enable(REFLECT_LAYER);
       this.scene.add(panel);
       // warm wall sconces for depth
       for (const k of [-1, 1]) {
@@ -102,6 +116,7 @@ export class SceneView {
         lamp.rotation.y = ry;
         lamp.translateX(k * len * 0.3);
         lamp.translateZ(0.08);
+        lamp.layers.enable(REFLECT_LAYER);
         this.scene.add(lamp);
       }
     }
@@ -111,7 +126,9 @@ export class SceneView {
     // Desktop High only: the area light and extra shadow lights are evaluated
     // per pixel on every lit surface, far too costly for phone GPUs.
     const full = this.qualityName === 'high' && !IS_MOBILE;
-    this.scene.add(new THREE.HemisphereLight(0xcfd6ff, 0x1a120c, full ? 0.5 : 0.75));
+    // The HDRI supplies the ambient light now; a weak hemisphere keeps the
+    // shadowed sides of the table from going flat black on Lambert surfaces.
+    this.scene.add(new THREE.HemisphereLight(0xcfd6ff, 0x1a120c, full ? 0.2 : 0.35));
 
     // Rectangular billiard lamp above the table
     const lampY = 0.95;
@@ -120,10 +137,12 @@ export class SceneView {
       new THREE.MeshStandardMaterial({ color: 0x111312, roughness: 0.45, metalness: 0.6 })
     );
     shade.position.y = lampY + 0.05;
+    shade.layers.enable(REFLECT_LAYER);
     this.scene.add(shade);
     const diffuser = new THREE.Mesh(new THREE.PlaneGeometry(1.84, 0.36), new THREE.MeshBasicMaterial({ color: 0xfff3dc }));
     diffuser.rotation.x = Math.PI / 2;
     diffuser.position.y = lampY + 0.004;
+    diffuser.layers.enable(REFLECT_LAYER);
     this.scene.add(diffuser);
     const rodMat = new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.8, roughness: 0.4 });
     for (const x of [-0.8, 0.8]) {
@@ -193,7 +212,7 @@ export class SceneView {
    * cube map from just above the cloth (balls, cue and HUD meshes hidden) so
    * balls reflect the real lamp, the green bed and the dark room around them.
    */
-  bakeEnvironment(hideNames = []) {
+  bakeEnvironment(hideNames = [], apply = false) {
     const hidden = [];
     this.scene.traverse((o) => {
       if (o.visible && hideNames.some((n) => o.name.startsWith(n))) {
@@ -213,8 +232,33 @@ export class SceneView {
     pmrem.dispose();
     this.scene.fog = fog;
     for (const o of hidden) o.visible = true;
-    if (this.scene.environment) this.scene.environment.dispose();
-    this.scene.environment = env;
+    // The probe sees the green cloth all round its lower half: right for the
+    // balls sitting on it, wrong for the rails, apron and cue (they would
+    // mirror green). So it is returned for the balls only; everything else
+    // keeps the hall HDRI.
+    if (apply) {
+      if (this.scene.environment) this.scene.environment.dispose();
+      this.scene.environment = env;
+    }
+    return env;
+  }
+
+  /**
+   * Rebuild everything that lives only in GPU memory (render targets): the
+   * HDRI environment. Needed after a WebGL context loss - phones drop the
+   * context when the app goes to the background, and textures that were
+   * rendered on the GPU come back black (the "black boxes" glitch).
+   */
+  rebuildEnvironment() {
+    const old = this.scene.environment;
+    this.scene.environment = hallEnvironment(this.renderer, this.envSize).env;
+    if (old) old.dispose();
+    if (this.reflection) this.reflection.valid = false;
+  }
+
+  /** Re-render the floor reflection (call when the camera has moved). */
+  updateReflection() {
+    if (this.reflection) this.reflection.update(this.scene, this.camera);
   }
 
   /**
@@ -261,6 +305,18 @@ export class SceneView {
    */
   bakeSurface(mesh, ex, ey, size = 2048) {
     const r = this.renderer;
+    // Re-bake (after a context loss): start again from the lit material and
+    // the original texture coordinates.
+    const ud = mesh.userData;
+    if (ud.litMaterial) {
+      if (ud.bakeTarget) ud.bakeTarget.dispose();
+      if (mesh.material !== ud.litMaterial) mesh.material.dispose();
+      mesh.material = ud.litMaterial;
+      mesh.geometry.setAttribute('uv', ud.litUv);
+    } else {
+      ud.litMaterial = mesh.material;
+      ud.litUv = mesh.geometry.attributes.uv;
+    }
     const ext = r.extensions;
     const hdr = ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float');
     const rt = new THREE.WebGLRenderTarget(size, Math.round((size * ey) / ex), {
@@ -310,10 +366,9 @@ export class SceneView {
       uv[i * 2 + 1] = (-v.z + ey) / (2 * ey);
     }
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    const old = mesh.material;
     mesh.material = new THREE.MeshBasicMaterial({ map: rt.texture });
     mesh.receiveShadow = false;
-    old.dispose();
+    ud.bakeTarget = rt;
     return rt;
   }
 
@@ -327,6 +382,11 @@ export class SceneView {
     // Keep the table framed on narrow screens by widening the vertical FOV.
     this.camera.fov = this.camera.aspect < 1.3 ? 52 : 42;
     this.camera.updateProjectionMatrix();
+    if (this.reflection) {
+      const pr = this.renderer.getPixelRatio();
+      this.reflection.setSize(w * pr, h * pr);
+    }
+    if (this.onResize) this.onResize(h * this.renderer.getPixelRatio());
   }
 
   render() {

@@ -27,7 +27,7 @@ export function mergeStaticMeshes(root, skipPrefixes = []) {
     if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || !o.visible) return;
     if (skipped(o)) return;
     before++;
-    const key = `${o.material.uuid}|${o.castShadow ? 1 : 0}|${o.receiveShadow ? 1 : 0}|${o.renderOrder}`;
+    const key = `${o.material.uuid}|${o.castShadow ? 1 : 0}|${o.receiveShadow ? 1 : 0}|${o.renderOrder}|${o.layers.mask}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(o);
   });
@@ -67,6 +67,7 @@ export function mergeStaticMeshes(root, skipPrefixes = []) {
     mesh.castShadow = first.castShadow;
     mesh.receiveShadow = first.receiveShadow;
     mesh.renderOrder = first.renderOrder;
+    mesh.layers.mask = first.layers.mask; // e.g. drawn into the floor reflection
     mesh.name = 'static-merged';
     mesh.matrixAutoUpdate = false;
     root.add(mesh);

@@ -10,7 +10,7 @@ No build step and no install: plain ES modules + [Three.js](https://threejs.org)
 - **Web (any browser):** https://ahmediftikhar02.github.io/8BallPool-Simulator/ — on phones use the browser menu's *Install app / Add to Home Screen* for a full-screen app that also works offline.
 - **Android app (APK):** [download the latest build](https://github.com/AhmedIftikhar02/8BallPool-Simulator/releases/latest/download/8BallPool-Simulator.apk). Android asks to allow installs from this source because the app is not from the Play Store.
 
-Both are rebuilt automatically on every push to `main` by GitHub Actions (`.github/workflows/`): `pages.yml` publishes the site, `android.yml` builds the APK with Capacitor and attaches it to a new release.
+Both are rebuilt automatically on every push to `main` by GitHub Actions (`.github/workflows/`): `pages.yml` publishes the site, `android.yml` builds the full-screen APK with Capacitor and attaches it to a new release (keeping the newest 3). See `ci/README.md` for the optional TURN relay that makes online play work on every network.
 
 ## Run locally
 
@@ -33,6 +33,29 @@ Physics validation checks: open `tests.html`.
 | `js/game/` | Game flow, rack, settings storage, 8-ball rules |
 | `js/audio/` | Synthesised sound effects |
 | `js/tests/` | Browser-run physics and rules validation |
+
+## Graphics
+
+Built to stay smooth on phones: every effect below either runs once at load or
+costs a few shader instructions, and an idle table is not redrawn at all.
+
+- **HDRI lighting** — a high-dynamic-range image of the hall (lamp, sconces, walls)
+  is generated on the device and prefiltered (PMREM) into the image-based lighting
+  of every PBR material (`js/render/environment.js`). Balls reflect a probe baked
+  on the table itself.
+- **PBR materials** — lacquered walnut rails with clear coat, wool cloth with sheen,
+  phenolic balls with clear coat, satin bronze pocket castings, leather liners;
+  procedural albedo / roughness / normal maps (`js/render/pbr.js`).
+- **Soft shadows** — soft PCF shadow maps on desktop; on phones soft contact
+  shadows under the balls and baked cloth lighting.
+- **Planar reflections** — the varnished floor reflects the table and the room,
+  re-rendered at low resolution only when the camera moves (`js/render/reflector.js`).
+- **Particles** — chalk puffs off the cue tip, chalk flecks on hard contacts, dust
+  from pockets and cushions, dust motes in the lamp light, all in one draw call
+  (`js/render/particles.js`).
+- **Colour grading** — filmic curve, contrast, saturation and split toning inside the
+  tone-mapping step: no post-processing pass (`js/render/grading.js`).
+- Recovers by itself when a phone drops the WebGL context (app sent to the background).
 
 ## Physics model
 

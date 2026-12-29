@@ -368,6 +368,10 @@ export class GameController {
     this.world.applyStrike(0, s);
     this.lastShot = { ...shot, launch: Math.hypot(s.vx, s.vy) };
     this.sound.hit('cue', this.stroke.cueSpeed);
+    if (this.particles) {
+      const tip = this.cue.group.position;
+      this.particles.chalk(tip, { x: Math.cos(this.heading), z: -Math.sin(this.heading) }, this.strokePower || 0.5);
+    }
     if (this.haptics) this.haptics.strike(this.strokePower || 0.5);
     if (this.settings.afterShotCamera === 'overview') this.rig.setMode('overview');
   }
@@ -492,10 +496,13 @@ export class GameController {
     }
 
     this.ballsView.update(w);
+    // Steep (jump / massé) elevations: lift the eye above the cue line.
+    this.rig.minPitch = this.phase === 'aim' && this.elevation > 8 * DEG ? this.elevation + 7 * DEG : 0;
     // While balls run, the player stays where they stood for the shot.
     const standing = this.phase === 'aim' ? null : this.shotFocus;
     const focus = standing || (cb && cb.onTable ? cb : { x: 0, y: 0 });
     this.rig.update(dt, focus, this.heading, this.view.camera.aspect);
+    if (this.cue.visible) this.cue.fadeNear(this.view.camera);
   }
 
   /** Cloth rolling noise follows how fast the balls on the table move. */
@@ -573,8 +580,25 @@ export class GameController {
       const x = e.x !== undefined ? e.x : b ? b.x : 0;
       this.sound.hit(e.type, e.speed || 0, { offset: e.time - now, x });
       if (this.haptics) this.haptics.event(e);
+      if (this.particles) this.eventParticles(e);
     }
     ev.length = 0;
+  }
+
+  /** Chalk and dust for a physics event (three.js frame: x, z up, −y). */
+  eventParticles(e) {
+    const P = this.particles;
+    const R = this.R;
+    if (e.type === 'ball') {
+      const a = this.world.ball(e.a);
+      const b = this.world.ball(e.b);
+      if (a && b) P.contact((a.x + b.x) / 2, R, -(a.y + b.y) / 2, e.speed || 0);
+    } else if (e.type === 'pocket') {
+      const p = this.geom.pockets[e.pocket];
+      if (p) P.pocketDust(p.x, 0.01, -p.y, e.speed || 0);
+    } else if (e.type === 'cushion' && e.kind === 'nose') {
+      P.cushionDust(e.x, 0.03, -e.y, e.speed || 0);
+    }
   }
 
   poseCueFollow(gap) {

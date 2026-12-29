@@ -24,6 +24,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Assemble site
         run: bash tools/build-web.sh dist
+        env:
+          # optional TURN relay for online play (Settings → Secrets → Actions)
+          TURN_URLS: ${{ secrets.TURN_URLS }}
+          TURN_USERNAME: ${{ secrets.TURN_USERNAME }}
+          TURN_CREDENTIAL: ${{ secrets.TURN_CREDENTIAL }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

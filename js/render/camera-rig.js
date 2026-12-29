@@ -28,6 +28,7 @@ export class CameraRig {
     this._look = new THREE.Vector3();
     this.followRate = 10;
     this.initialized = false;
+    this.minPitch = 0; // raised for steep cue elevations so the cue stays below the eye
   }
 
   get distance() {
@@ -35,7 +36,7 @@ export class CameraRig {
   }
 
   get pitch() {
-    return lerp(7, 46, Math.pow(this.zoomT, 1.15)) * (Math.PI / 180);
+    return Math.max(this.minPitch, lerp(7, 46, Math.pow(this.zoomT, 1.15)) * (Math.PI / 180));
   }
 
   zoomBy(delta) {

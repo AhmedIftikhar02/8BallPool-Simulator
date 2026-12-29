@@ -98,7 +98,8 @@
   .fine-label { position: absolute; top: -18px; left: 0; right: 0; text-align: center; font: 600 10px/1 var(--display); letter-spacing: .18em; color: var(--muted); pointer-events: none; }
 
   .toast {
-    position: absolute; left: 50%; top: calc(var(--sat) + 18px); transform: translate(-50%, -8px); opacity: 0;
+    /* below the scoreboard / drill bar so it never covers the player names */
+    position: absolute; left: 50%; top: calc(var(--sat) + var(--edge) + 64px); transform: translate(-50%, -8px); opacity: 0; max-width: calc(100vw - 2 * var(--edge) - 160px); overflow: hidden; text-overflow: ellipsis;
     padding: 9px 16px; border-radius: 10px; font: 600 14px/1.2 var(--display); letter-spacing: .1em; text-transform: uppercase;
     transition: opacity .25s, transform .25s; pointer-events: none; white-space: nowrap;
   }
@@ -176,7 +177,7 @@
   .p-head { display: flex; align-items: center; gap: 7px; }
   .p-turn { width: 7px; height: 7px; border-radius: 50%; background: transparent; flex: none; }
   .player.active .p-turn { background: var(--gold); box-shadow: 0 0 8px var(--gold); }
-  .p-name { font: 600 15px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .p-name { font: 600 15px/1 var(--display); letter-spacing: .06em; text-transform: uppercase; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .p-group { margin-left: auto; font-size: 11px; color: var(--muted); white-space: nowrap; }
   .p-balls { display: flex; gap: 3px; min-height: 14px; }
   .pb { width: 14px; height: 14px; border-radius: 50%; position: relative; overflow: hidden; box-shadow: inset 0 -2px 3px rgba(0,0,0,.4); }
@@ -190,7 +191,7 @@
     .p-group { display: none; }
     .pb { width: 10px; height: 10px; }
     .pb.stripe::after { top: 3px; height: 4px; }
-    .p-name { font-size: 13px; max-width: 80px; }
+    .p-name { font-size: 13px; max-width: 120px; }
     .body-2p .mode-chip { display: none; }
   }
 
@@ -285,11 +286,16 @@
   /* Phones: a backdrop blur over a live WebGL canvas makes the compositor
      re-blur every panel on every frame - one of the biggest per-frame costs
      on mobile GPUs, whatever the 3D quality. Use solid tinted panels instead. */
+  /* Also flickering black rectangles on some Android GPUs when the canvas
+     below is not redrawn every frame (the table stops drawing when idle). */
   @media (pointer: coarse) {
     :root { --panel: rgba(12, 17, 15, 0.86); }
     .glass, .icon-btn, .overlay { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
     .overlay { background: rgba(5, 8, 7, 0.8); }
   }
+  body.mobile { --panel: rgba(12, 17, 15, 0.86); }
+  body.mobile .glass, body.mobile .icon-btn, body.mobile .overlay { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+  body.mobile .overlay { background: rgba(5, 8, 7, 0.8); }
   @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; }
   }

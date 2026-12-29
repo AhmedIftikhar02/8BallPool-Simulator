@@ -185,9 +185,12 @@ export function contactShadowTexture() {
   const c = canvas(s, s);
   const g = c.getContext('2d');
   const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-  grad.addColorStop(0, 'rgba(0,0,0,0.85)');
-  grad.addColorStop(0.18, 'rgba(0,0,0,0.6)');
-  grad.addColorStop(0.5, 'rgba(0,0,0,0.18)');
+  // tight occlusion core, then a long soft penumbra (smooth, no banding)
+  grad.addColorStop(0, 'rgba(0,0,0,0.9)');
+  grad.addColorStop(0.1, 'rgba(0,0,0,0.72)');
+  grad.addColorStop(0.22, 'rgba(0,0,0,0.38)');
+  grad.addColorStop(0.4, 'rgba(0,0,0,0.16)');
+  grad.addColorStop(0.65, 'rgba(0,0,0,0.05)');
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = grad;
   g.fillRect(0, 0, s, s);

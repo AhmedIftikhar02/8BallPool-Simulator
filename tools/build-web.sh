@@ -24,6 +24,20 @@ cp -R js icons tests.html manifest.webmanifest "$OUT/"
 sed "s/__BUILD__/${GITHUB_SHA:-dev}/" sw.js > "$OUT/sw.js"
 touch "$OUT/.nojekyll"
 
+# Optional TURN relay for online play (repository secrets, never committed).
+# TURN_URLS: comma-separated, e.g. "turn:relay.example.com:443?transport=tcp,turns:relay.example.com:443"
+if [ -n "${TURN_URLS:-}" ]; then
+  TURN_JSON="$(python3 -c 'import json,os; print(json.dumps([{"urls":[u.strip() for u in os.environ["TURN_URLS"].split(",") if u.strip()],"username":os.environ.get("TURN_USERNAME",""),"credential":os.environ.get("TURN_CREDENTIAL","")}]))')"
+  python3 - "$OUT/js/net/online.js" "$TURN_JSON" <<'PY'
+import sys
+path, js = sys.argv[1], sys.argv[2]
+src = open(path).read()
+assert '/*__TURN__*/ null' in src, 'TURN placeholder missing'
+open(path, 'w').write(src.replace('/*__TURN__*/ null', js))
+PY
+  echo "TURN relay configured"
+fi
+
 if [ "$MODE" = "--bundle" ]; then
   # Requires `npm install three@0.160.0` beforehand (done in CI, never locally).
   V="$OUT/vendor/three"

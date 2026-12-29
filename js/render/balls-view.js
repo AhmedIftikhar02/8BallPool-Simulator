@@ -14,7 +14,9 @@ export class BallsView {
     const seg = quality === 'low' ? [24, 16] : IS_MOBILE ? [40, 28] : [48, 32];
     this.geo = new THREE.SphereGeometry(radius, seg[0], seg[1]);
     this._q = new THREE.Quaternion();
-    this.shadowGeo = new THREE.PlaneGeometry(radius * 2.7, radius * 2.7);
+    // Soft contact shadow: a dark core where the ball touches the cloth and a
+    // wide penumbra from the big overhead lamp (no shadow map needed).
+    this.shadowGeo = new THREE.PlaneGeometry(radius * 3.6, radius * 3.6);
     this.shadowGeo.rotateX(-Math.PI / 2);
     this.shadowMat = new THREE.MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, depthWrite: false });
     // Contact occlusion: the dark spot where a ball sits on the cloth.
@@ -45,6 +47,14 @@ export class BallsView {
       scene.add(mesh);
       this.meshes.set(id, mesh);
       this.offsets.set(id, new THREE.Quaternion());
+    }
+  }
+
+  /** Reflections for the balls: the probe baked from the table surface. */
+  setEnvMap(env) {
+    for (const mesh of this.meshes.values()) {
+      mesh.material.envMap = env;
+      mesh.material.needsUpdate = true;
     }
   }
 
