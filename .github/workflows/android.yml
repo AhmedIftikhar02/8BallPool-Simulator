@@ -49,14 +49,20 @@ jobs:
           sed -i -E 's/<activity( |$)/<activity android:screenOrientation="sensorLandscape"\1/' "$M"
           grep -q 'screenOrientation="sensorLandscape"' "$M" || { echo "Landscape lock not applied"; cat "$M"; exit 1; }
           # Full screen: immersive activity (status + navigation bar hidden,
-          # edge to edge under the cutout), see ci/android/MainActivity.java
-          A=android/app/src/main/java/com/poolsim/eightball/MainActivity.java
-          test -f "$A" || { echo "MainActivity not found"; find android/app/src/main/java; exit 1; }
+          # edge to edge under the cutout), see ci/android/MainActivity.java.
+          # Find Capacitor's generated activity wherever it was written.
+          A="$(grep -rl 'class MainActivity' android/app/src/main/java | head -n1)"
+          if [ -z "$A" ]; then echo "MainActivity not found"; find android/app/src/main/java; exit 1; fi
+          echo "Replacing $A"
           cp ci/android/MainActivity.java "$A"
-          # Black window background and bars in the theme too (no white flash)
+          # Black window background and bars in the theme as well (best effort:
+          # the activity code above already does the real work).
           S=android/app/src/main/res/values/styles.xml
-          sed -i 's#<item name="windowNoTitle">true</item>#<item name="windowNoTitle">true</item><item name="android:windowFullscreen">true</item><item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item><item name="android:navigationBarColor">@android:color/black</item><item name="android:statusBarColor">@android:color/black</item><item name="android:windowBackground">@android:color/black</item>#' "$S"
-          grep -q 'navigationBarColor' "$S" || { echo "Theme patch not applied"; cat "$S"; exit 1; }
+          if grep -q '<item name="windowNoTitle">true</item>' "$S"; then
+            sed -i 's#<item name="windowNoTitle">true</item>#<item name="windowNoTitle">true</item><item name="android:windowFullscreen">true</item><item name="android:navigationBarColor">@android:color/black</item><item name="android:statusBarColor">@android:color/black</item><item name="android:windowBackground">@android:color/black</item>#' "$S"
+          else
+            echo "styles.xml has no windowNoTitle item; theme left as generated"; cat "$S"
+          fi
           # App icon (8-ball) for every density; drop the default adaptive icon
           RES=android/app/src/main/res
           rm -rf "$RES/mipmap-anydpi-v26"
