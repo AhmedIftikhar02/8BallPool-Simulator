@@ -1,7 +1,13 @@
 /**
  * Standard 8-ball rack: apex ball on the foot spot, 8-ball in the centre of
  * the third row, one solid and one stripe in the two back corners, the rest
- * random. Balls are frozen with a tiny gap (racks are never perfectly tight).
+ * random.
+ *
+ * No two real racks are the same: balls are never perfectly frozen, the
+ * gaps between them differ by fractions of a millimetre, and the whole rack
+ * sits a hair off the spot. A break is chaotic, so those tiny differences
+ * decide where the balls go - which is why the same break shot never gives
+ * the same result. Each rack here gets its own small imperfections.
  */
 export const SOLIDS = [1, 2, 3, 4, 5, 6, 7];
 export const STRIPES = [9, 10, 11, 12, 13, 14, 15];
@@ -34,7 +40,55 @@ export function rackPositions(geom, rng = Math.random) {
   let ri = 0;
   for (let i = 0; i < 15; i++) if (assign[i] === 0) assign[i] = rest[ri++];
 
-  return slots.map((s, i) => ({ id: assign[i], x: s.x, y: s.y }));
+  const balls = slots.map((s, i) => ({ id: assign[i], x: s.x, y: s.y }));
+  return imperfect(balls, R, rng);
+}
+
+/**
+ * Real-rack imperfections: the rack as a whole off by up to ±0.8 mm and
+ * ±0.25°, every ball nudged by up to 0.35 mm, then any overlap pushed apart
+ * (balls touch or leave gaps of a few tenths of a millimetre, never overlap).
+ */
+function imperfect(balls, R, rng) {
+  const [ax, ay] = [balls[0].x, balls[0].y];
+  const ox = (rng() * 2 - 1) * 0.0008;
+  const oy = (rng() * 2 - 1) * 0.0008;
+  const rot = (rng() * 2 - 1) * 0.25 * (Math.PI / 180);
+  const c = Math.cos(rot);
+  const s = Math.sin(rot);
+  for (const b of balls) {
+    const x = b.x - ax;
+    const y = b.y - ay;
+    const a = rng() * Math.PI * 2;
+    const r = Math.sqrt(rng()) * 0.00035;
+    b.x = ax + ox + x * c - y * s + Math.cos(a) * r;
+    b.y = ay + oy + x * s + y * c + Math.sin(a) * r;
+  }
+  const min = 2 * R + 0.00002;
+  for (let it = 0; it < 40; it++) {
+    let moved = false;
+    for (let i = 0; i < balls.length; i++) {
+      for (let j = i + 1; j < balls.length; j++) {
+        const p = balls[i];
+        const q = balls[j];
+        const dx = q.x - p.x;
+        const dy = q.y - p.y;
+        const d = Math.hypot(dx, dy);
+        if (d < min) {
+          const push = (min - d) / 2 + 1e-7;
+          const ux = dx / (d || 1);
+          const uy = dy / (d || 1);
+          p.x -= ux * push;
+          p.y -= uy * push;
+          q.x += ux * push;
+          q.y += uy * push;
+          moved = true;
+        }
+      }
+    }
+    if (!moved) break;
+  }
+  return balls;
 }
 
 export function cueBallStart(geom) {

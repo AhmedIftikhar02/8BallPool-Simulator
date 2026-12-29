@@ -207,14 +207,16 @@ export class Sound {
     }
     // 2. resonators: unity-peak two-pole band-pass, [Hz, decay s, gain]
     const j = () => 1 + (Math.random() * 2 - 1) * 0.05;
+    // Tuned low and short: a dense, heavy resin tap rather than a bright
+    // click; most energy at 0.5-2.5 kHz, almost nothing ringing above 3.5 kHz.
     const res = [
-      [1250 * j(), 0.0042, 1.0],
-      [2050 * j(), 0.0034, 1.0],
-      [2850 * j(), 0.0026, 0.75],
-      [3900 * j(), 0.0017, 0.45],
+      [880 * j(), 0.0048, 1.0],
+      [1450 * j(), 0.004, 1.0],
+      [2150 * j(), 0.003, 0.7],
+      [3100 * j(), 0.0018, 0.3],
       // the pulse holds little energy this low, so these get more gain
-      [560 * j(), 0.0065, 2.4],
-      [175 * j(), 0.012, 4.5],
+      [520 * j(), 0.0075, 3.2],
+      [165 * j(), 0.014, 7.0],
     ];
     for (const [f, decay, gain] of res) {
       const r = Math.exp(-1 / (decay * sr));
@@ -239,14 +241,16 @@ export class Sound {
     // the bare contact crack, softened (keeps the attack crisp, not sizzly)
     let clp = 0;
     for (let i = 0; i < n; i++) {
-      clp += 0.45 * (e[i] - clp);
-      d[i] += 0.06 * clp;
+      clp += 0.35 * (e[i] - clp);
+      d[i] += 0.04 * clp;
     }
-    // 3. top roll-off (~7 kHz), then the slate reflection
+    // 3. top roll-off (two poles, ~4.5 kHz), then the slate reflection
     let tlp = 0;
+    let tlp2 = 0;
     for (let i = 0; i < n; i++) {
-      tlp += 0.6 * (d[i] - tlp);
-      d[i] = tlp;
+      tlp += 0.45 * (d[i] - tlp);
+      tlp2 += 0.45 * (tlp - tlp2);
+      d[i] = tlp2;
     }
     const er = Math.round((0.0008 + Math.random() * 0.0004) * sr);
     const len = Math.round(0.004 * sr);
