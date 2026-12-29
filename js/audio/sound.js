@@ -39,7 +39,17 @@ export class Sound {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
-      const ctx = (this.ctx = new AC({ latencyHint: 'interactive' }));
+      // Phones: a slightly larger audio buffer (40 ms) so the audio thread
+      // never runs dry while the GPU and physics are busy (that underrun was
+      // heard as stutter). Desktop keeps the lowest latency.
+      const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      let ctx;
+      try {
+        ctx = new AC({ latencyHint: coarse || window.Capacitor ? 0.04 : 'interactive' });
+      } catch {
+        ctx = new AC();
+      }
+      this.ctx = ctx;
       // Mix bus with real headroom. A hard break fires dozens of clacks in a
       // few milliseconds; summed at full level they went past 0 dBFS before
       // the old compressor (2 ms attack) could react, and the output clipped:
@@ -63,7 +73,7 @@ export class Sound {
       const curve = new Float32Array(4097);
       for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(2 * ((i / (curve.length - 1)) * 2 - 1));
       soft.curve = curve;
-      soft.oversample = '4x';
+      soft.oversample = 'none'; // 4x oversampling cost audio-thread time on phones (stutter); the curve is smooth enough
       this.master.connect(comp).connect(pre).connect(soft).connect(ctx.destination);
       this.recent = []; // start times of recent impacts (density control)
 
@@ -72,7 +82,8 @@ export class Sound {
       this.sfx.connect(this.master);
       // Small, warm room: the lounge around the table.
       this.reverb = ctx.createConvolver();
-      this.reverb.buffer = this.roomImpulse(0.75);
+      // short impulse: convolution cost grows with its length (phones underran)
+      this.reverb.buffer = this.roomImpulse(0.42);
       const send = ctx.createGain();
       send.gain.value = 0.12;
       this.sfx.connect(send).connect(this.reverb).connect(this.master);
@@ -154,78 +165,96 @@ export class Sound {
   }
 
   /**
-   * Ball-on-ball clack, built from the physics of the collision:
-   *  1. the contact force is a Hertz pulse F(t) = sin(pi t / tau)^1.5 lasting
-   *     tau (0.2-0.5 ms); each ball's sudden acceleration radiates a pressure
-   *     wave that follows dF/dt, a sharp two-sided pulse - the "crack";
-   *  2. the pulse rings the resin balls' high modes (2.5-10 kHz), which phenolic
-   *     damps within a few milliseconds - the "clack" pitch;
-   *  3. how strongly each mode rings follows the force spectrum, so a soft
-   *     touch (long contact) is naturally dull and a hard hit bright;
-   *  4. a faint low "tock" and the reflection off the slate right under the
-   *     balls (a lowpassed echo ~1 ms later) give it body and place.
+   * Ball-on-ball "tok", built from the physics of the collision.
+   *
+   * Phenolic snooker / pool balls sound crisp but solid - a short, dense tap,
+   * not a ringing "tink" (the old version rang pure 5-10 kHz tones, which is
+   * what made it sound like glass balls). So:
+   *  1. excitation: the Hertz contact force F(t) = sin(pi t / tau)^1.5 lasting
+   *     tau (0.22-0.52 ms, shorter for harder hits); the air pressure follows
+   *     dF/dt, a sharp two-sided pulse, one from each ball, plus a whisper of
+   *     friction noise;
+   *  2. that pulse drives a few broad, heavily damped resonances (wooden /
+   *     resin body, 1.2-3.9 kHz, 2-5 ms) and a low "weight" (550 Hz body,
+   *     170 Hz thump of two 170 g balls on the slate). The filters pass
+   *     exactly what the pulse contains, so a soft touch is naturally dull
+   *     and a hard hit crisp - no hand-tuned brightness;
+   *  3. a gentle top roll-off and the reflection off the slate under the
+   *     balls (a dark echo ~1 ms later) give it a solid, close-by feel.
    */
   renderClack(tau) {
     const sr = this.ctx.sampleRate;
-    const n = Math.ceil(0.09 * sr);
+    const n = Math.ceil(0.08 * sr);
     const buf = this.ctx.createBuffer(1, n, sr);
     const d = buf.getChannelData(0);
-    // Smooth envelope of a half-sine force spectrum (1 at 0 Hz, falling as
-    // 1/(f tau)^2): a real contact is not a perfect half-sine, so its
-    // spectral nulls are filled in and only the overall roll-off matters.
-    const W = (f) => {
-      const x = 2 * f * tau;
-      return 1 / (1 + 0.6 * x * x);
-    };
-    // 1. contact pulses: dF/dt of the Hertz force, one per ball
+    // 1. excitation
+    const e = new Float32Array(n);
     const pn = Math.max(4, Math.round(tau * sr));
     const F = new Float32Array(pn + 2);
     for (let i = 0; i <= pn; i++) F[i] = Math.pow(Math.max(0, Math.sin((Math.PI * i) / pn)), 1.5); // max: sin(pi) can round below 0
-    const pulse = new Float32Array(pn + 1);
     let pk = 0;
-    for (let i = 0; i <= pn; i++) {
-      pulse[i] = F[i + 1] - F[i];
-      pk = Math.max(pk, Math.abs(pulse[i]));
-    }
+    for (let i = 0; i <= pn; i++) pk = Math.max(pk, Math.abs(F[i + 1] - F[i]));
     const addPulse = (o, a) => {
-      for (let i = 0; i <= pn && o + i < n; i++) d[o + i] += (a * pulse[i]) / pk;
+      for (let i = 0; i <= pn && o + i < n; i++) e[o + i] += (a * (F[i + 1] - F[i])) / pk;
     };
-    const o2 = Math.round((0.00003 + Math.random() * 0.00005) * sr);
     addPulse(0, 1);
-    addPulse(o2, 0.7);
-    // 2-3. resin ring, weighted by the force spectrum
-    const j = () => 1 + (Math.random() * 2 - 1) * 0.04;
-    const modes = [
-      [2900 * j(), 0.42, 0.0034],
-      [3950 * j(), 0.5, 0.003],
-      [5300 * j(), 0.46, 0.0026],
-      [7500 * j(), 0.36, 0.0019],
-      [10400 * j(), 0.22, 0.0012],
-      [640 * j(), 0.025, 0.005],
-      [205 * j(), 0.012, 0.01],
+    addPulse(Math.round((0.00003 + Math.random() * 0.00005) * sr), 0.75);
+    const nn = Math.round(0.0007 * sr);
+    let nlp = 0;
+    for (let i = 0; i < nn; i++) {
+      nlp += 0.5 * (Math.random() * 2 - 1 - nlp);
+      e[i] += 0.12 * nlp * Math.exp(-i / (nn / 3));
+    }
+    // 2. resonators: unity-peak two-pole band-pass, [Hz, decay s, gain]
+    const j = () => 1 + (Math.random() * 2 - 1) * 0.05;
+    const res = [
+      [1250 * j(), 0.0042, 1.0],
+      [2050 * j(), 0.0034, 1.0],
+      [2850 * j(), 0.0026, 0.75],
+      [3900 * j(), 0.0017, 0.45],
+      // the pulse holds little energy this low, so these get more gain
+      [560 * j(), 0.0065, 2.4],
+      [175 * j(), 0.012, 4.5],
     ];
-    const att = Math.max(1, Math.round(tau * sr));
-    for (const [f, a0, decay] of modes) {
-      // radiated pressure follows dF/dt, so the drive at f is f * |F(f)|
-      const a = a0 * (f > 1000 ? (f / 3000) * W(f) : 1);
-      const w = (2 * Math.PI * f) / sr;
-      const k = Math.exp(-1 / (decay * sr));
-      const ph = Math.random() * Math.PI * 2;
-      let env = a;
-      for (let i = 0; i < n && env > 1e-5; i++) {
-        d[i] += env * Math.min(1, i / att) * Math.sin(w * i + ph);
-        env *= k;
+    for (const [f, decay, gain] of res) {
+      const r = Math.exp(-1 / (decay * sr));
+      const a1 = 2 * r * Math.cos((2 * Math.PI * f) / sr);
+      const a2 = -r * r;
+      const b0 = (1 - r * r) / 2;
+      let y1 = 0;
+      let y2 = 0;
+      let x1 = 0;
+      let x2 = 0;
+      for (let i = 0; i < n; i++) {
+        const x = e[i];
+        const y = b0 * (x - x2) + a1 * y1 + a2 * y2;
+        x2 = x1;
+        x1 = x;
+        y2 = y1;
+        y1 = y;
+        d[i] += gain * y;
+        if (i > pn * 4 && Math.abs(y) < 1e-7 && Math.abs(y2) < 1e-7) break;
       }
     }
-    // 4. slate reflection: the first 3 ms again, ~1 ms later, softer and darker
+    // the bare contact crack, softened (keeps the attack crisp, not sizzly)
+    let clp = 0;
+    for (let i = 0; i < n; i++) {
+      clp += 0.45 * (e[i] - clp);
+      d[i] += 0.06 * clp;
+    }
+    // 3. top roll-off (~7 kHz), then the slate reflection
+    let tlp = 0;
+    for (let i = 0; i < n; i++) {
+      tlp += 0.6 * (d[i] - tlp);
+      d[i] = tlp;
+    }
     const er = Math.round((0.0008 + Math.random() * 0.0004) * sr);
-    const len = Math.round(0.003 * sr);
+    const len = Math.round(0.004 * sr);
+    const src = d.slice(0, len); // a copy, so the echo does not feed itself
     let lp = 0;
-    // filtered from a copy so the echo does not feed itself
-    const src = d.slice(0, len);
     for (let i = 0; i < len && er + i < n; i++) {
-      lp += 0.35 * (src[i] - lp);
-      d[er + i] += -0.28 * lp;
+      lp += 0.3 * (src[i] - lp);
+      d[er + i] += -0.3 * lp;
     }
     let peak = 0;
     for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(d[i]));
