@@ -45,7 +45,7 @@ export class SceneView {
     // ACES filmic + colour grading in the same shader step (see grading.js).
     installGrading();
     this.renderer.toneMapping = THREE.CustomToneMapping;
-    this.renderer.toneMappingExposure = 0.8;
+    this.renderer.toneMappingExposure = 0.86;
     this.renderer.shadowMap.enabled = q.shadows;
     this.renderer.shadowMap.type = IS_MOBILE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);

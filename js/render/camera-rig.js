@@ -67,7 +67,7 @@ export class CameraRig {
       this._look.set(cue.x + cx * ahead, 0, -(cue.y + cy * ahead));
     } else {
       // Overview: from the near long rail, low enough to see under the lamp.
-      const s = aspect < 1.3 ? 1.35 / Math.max(0.6, aspect) : aspect < 1.6 ? 1.12 : 1;
+      const s = aspect < 1.3 ? 1.35 / Math.max(0.6, aspect) : aspect < 1.6 ? 1.2 : 1; // keep the near corners clear of the side HUD
       this._eye.set(0, 2.25 * s, 1.85 * s);
       this._look.set(0, -0.05, 0.02);
     }

@@ -34,11 +34,13 @@ export class BallsView {
       // Phenolic resin: a glossy coat over a slightly softer base colour.
       const mat = new THREE.MeshPhysicalMaterial({
         map: ballTexture(id, Math.min(MAX_TEX, quality === 'high' ? 2048 : quality === 'low' ? 512 : 1024)),
-        roughness: 0.28,
+        // polished phenolic: a mirror-like clear coat over a smooth base,
+        // crisp lamp highlights and clear reflections of the room
+        roughness: 0.14,
         metalness: 0,
         clearcoat: 1,
-        clearcoatRoughness: 0.03,
-        envMapIntensity: 1.0,
+        clearcoatRoughness: 0.015,
+        envMapIntensity: 1.3,
       });
       const mesh = new THREE.Mesh(this.geo, mat);
       mesh.castShadow = quality !== 'low';

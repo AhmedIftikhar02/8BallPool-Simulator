@@ -6,14 +6,16 @@ import { ANISO } from './device.js';
  */
 
 export const BALL_COLORS = {
-  1: '#f2b705',
-  2: '#1d3f9e',
-  3: '#c8201e',
-  4: '#4b2477',
-  5: '#ec6a12',
-  6: '#0f6b3a',
-  7: '#6e1414',
-  8: '#121212',
+  // Rich, clean tournament-set colours (they read darker under the lamp and
+  // the clear coat, so the albedo is kept saturated).
+  1: '#ffc20e',
+  2: '#0c3fd0',
+  3: '#e31c1c',
+  4: '#46198a',
+  5: '#ff6b0a',
+  6: '#05693a',
+  7: '#8e1b12',
+  8: '#0d0d0d',
 };
 
 function canvas(w, h) {
@@ -37,7 +39,7 @@ export function ballTexture(num, size = 1024) {
   const h = size / 2;
   const c = canvas(w, h);
   const g = c.getContext('2d');
-  const ivory = '#f4f1e6';
+  const ivory = '#f8f5ec';
   const pxPerRad = w / (2 * Math.PI);
 
   if (num === 0) {

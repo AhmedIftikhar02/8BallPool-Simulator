@@ -6,19 +6,19 @@ import * as THREE from 'three';
  * no extra render target and no full-screen draw, so it costs a handful of
  * shader instructions per pixel and nothing on the CPU: safe on any phone.
  *
- * Look: filmic ACES curve, slightly lifted (not crushed) blacks, a gentle
- * S-curve for contrast, a touch less saturation so the cloth reads as wool
- * instead of a bright mint plastic, and a warm-highlights / cool-shadows
- * split tone typical of a tungsten-lit hall.
+ * Look: filmic ACES curve, deep blacks, an S-curve plus midtone "clarity"
+ * for a crisp, high-contrast picture, a little extra saturation for rich
+ * ball colours, and a subtle warm-highlights / cool-shadows split tone.
  *
  * Call installGrading() once before the first frame renders.
  */
 export const GRADE = {
-  saturation: 0.9,
-  contrast: 0.32, // 0 = none, 1 = full smoothstep S-curve
-  lift: 0.012, // raises the black point (display space)
-  shadowTint: [0.965, 1.0, 1.035],
-  highlightTint: [1.035, 1.0, 0.95],
+  saturation: 1.1,
+  contrast: 0.5, // 0 = none, 1 = full smoothstep S-curve
+  lift: 0.0, // raises the black point (display space): 0 keeps blacks deep
+  shadowTint: [0.985, 1.0, 1.02],
+  highlightTint: [1.02, 1.0, 0.975],
+  clarity: 0.18, // midtone punch: extra contrast around mid-grey only
 };
 
 const f = (v) => (Number.isInteger(v) ? `${v}.0` : `${v}`);
@@ -38,6 +38,9 @@ vec3 CustomToneMapping( vec3 color ) {
 	c *= mix( ${v3(g.shadowTint)}, ${v3(g.highlightTint)}, smoothstep( 0.02, 0.6, l ) );
 	vec3 d = pow( clamp( c, 0.0, 1.0 ), vec3( 0.4545 ) );
 	d = mix( d, d * d * ( 3.0 - 2.0 * d ), ${f(g.contrast)} );
+	// clarity: steepen the midtones (where detail lives) without clipping ends
+	d += ${f(g.clarity)} * ( d - 0.5 ) * 4.0 * d * ( 1.0 - d ) * ( 1.0 - abs( 2.0 * d - 1.0 ) );
+	d = clamp( d, 0.0, 1.0 );
 	d = d * ( 1.0 - ${f(g.lift)} ) + ${f(g.lift)};
 	return pow( d, vec3( 2.2 ) );
 }`;

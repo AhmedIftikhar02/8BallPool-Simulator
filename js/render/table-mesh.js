@@ -26,7 +26,7 @@ export function buildTableMesh(geom, quality) {
   const railTop = t.railHeight;
 
   // ---- Materials -----------------------------------------------------------
-  const clothTex = clothTexture('#0b4529');
+  const clothTex = clothTexture('#093c25');
   clothTex.repeat.set(5, 5);
   const weave = clothNormalMap();
   weave.repeat.set(28, 28); // ≈3.5 cm tiles: fine twill visible up close only
@@ -91,7 +91,12 @@ export function buildTableMesh(geom, quality) {
   const shadows = quality !== 'low' && !IS_MOBILE;
 
   // ---- Slate bed with pocket cut-outs ----------------------------------------
-  const bedShape = rectShape(hx + depth + 0.03, hy + depth + 0.03);
+  // The slate runs on under the rails, well past every pocket circle: a hole
+  // that crossed the outline (the corner pockets did) made the triangulation
+  // drop it silently, leaving cloth over the bottom-left pocket.
+  const bedHX = hx + depth + 0.1;
+  const bedHY = hy + depth + 0.1;
+  const bedShape = rectShape(bedHX, bedHY);
   for (const p of geom.pockets) {
     const hole = new THREE.Path();
     hole.absarc(p.x, p.y, p.radius, 0, Math.PI * 2, true);
@@ -101,7 +106,7 @@ export function buildTableMesh(geom, quality) {
   bed.position.y = -0.03;
   bed.receiveShadow = true;
   bed.name = 'cloth-bed';
-  bed.userData.bakeExtent = [hx + depth + 0.03, hy + depth + 0.03];
+  bed.userData.bakeExtent = [bedHX, bedHY];
   group.add(bed);
 
   // ---- Cushions (rubber covered in cloth) -------------------------------------
