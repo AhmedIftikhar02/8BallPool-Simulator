@@ -9,7 +9,7 @@ Both workflows in `.github/workflows/` are active and run on every push to `main
 
 Files used by the Android build:
 
-- `android/MainActivity.java` replaces Capacitor's generated activity: immersive
+- `native/MainActivity.java` replaces Capacitor's generated activity: immersive
   full screen (status bar and bottom navigation bar hidden, edge to edge under
   the camera cutout, bars come back only briefly on an edge swipe).
 

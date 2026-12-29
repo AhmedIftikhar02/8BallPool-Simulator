@@ -49,12 +49,12 @@ jobs:
           sed -i -E 's/<activity( |$)/<activity android:screenOrientation="sensorLandscape"\1/' "$M"
           grep -q 'screenOrientation="sensorLandscape"' "$M" || { echo "Landscape lock not applied"; cat "$M"; exit 1; }
           # Full screen: immersive activity (status + navigation bar hidden,
-          # edge to edge under the cutout), see ci/android/MainActivity.java.
+          # edge to edge under the cutout), see ci/native/MainActivity.java.
           # Find Capacitor's generated activity wherever it was written.
           A="$(grep -rl 'class MainActivity' android/app/src/main/java | head -n1)"
           if [ -z "$A" ]; then echo "MainActivity not found"; find android/app/src/main/java; exit 1; fi
           echo "Replacing $A"
-          cp ci/android/MainActivity.java "$A"
+          cp ci/native/MainActivity.java "$A"
           # Black window background and bars in the theme as well (best effort:
           # the activity code above already does the real work).
           S=android/app/src/main/res/values/styles.xml
