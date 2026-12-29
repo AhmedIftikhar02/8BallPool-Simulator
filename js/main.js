@@ -205,9 +205,9 @@ function start(saved = {}) {
       rig.zoomBy(d * settings.zoomSensitivity);
     },
     pickBall: (p) => game.pickBall(p),
-    onBallDragStart: () => {},
+    onBallDragStart: (id) => game.dragStart(id),
     onBallDrag: (id, p) => game.dragBall(id, p),
-    onBallDragEnd: () => {},
+    onBallDragEnd: (id) => game.dragEnd(id),
     onKey: (e) => handleKey(e),
   });
 

@@ -33,15 +33,20 @@ export class Hud {
     const el = $('power');
     const track = el.querySelector('.power-track');
     let active = null;
+    // Relative pull: wherever you grab the panel, dragging down draws the
+    // cue back from there (the cue never jumps to the finger). A full pull is
+    // 85 % of the track, so full power is reachable on short screens too.
     const valueAt = (y) => {
       const r = track.getBoundingClientRect();
-      return Math.max(0, Math.min(1, (y - r.top) / r.height));
+      return Math.max(0, Math.min(1, active.startPull + (y - active.y0) / (r.height * 0.85)));
     };
     el.addEventListener('pointerdown', (e) => {
       if (!this.cb.canShoot()) return;
       e.preventDefault();
       el.setPointerCapture(e.pointerId);
-      active = { id: e.pointerId, x0: e.clientX, y0: e.clientY, moved: false, startPower: this.power };
+      el.classList.remove('striking');
+      active = { id: e.pointerId, x0: e.clientX, y0: e.clientY, moved: false, startPower: this.power, startPull: 0 };
+      this.setPower(0);
       this.cb.onPowerStart();
     });
     el.addEventListener('pointermove', (e) => {
@@ -59,6 +64,14 @@ export class Hud {
       if (cancel && !active.moved) this.setPower(active.startPower);
       active = null;
       this.cb.onPowerRelease(cancel);
+      if (!cancel) {
+        // the cue snaps forward into the ball; the number keeps the shot's power
+        el.classList.add('striking');
+        $('power-cue').style.setProperty('--pull', '0');
+        $('power-track').style.setProperty('--pull', '0');
+        clearTimeout(this._strikeT);
+        this._strikeT = setTimeout(() => el.classList.remove('striking'), 200);
+      }
     };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', (e) => {
@@ -82,6 +95,8 @@ export class Hud {
   setPower(p) {
     this.power = Math.max(0, Math.min(1, p));
     $('power-fill').style.height = `${(this.power * 100).toFixed(1)}%`;
+    $('power-track').style.setProperty('--pull', this.power.toFixed(3));
+    $('power-cue').style.removeProperty('--pull');
     $('power-value').textContent = Math.round(this.power * 100);
     $('power').setAttribute('aria-valuenow', String(Math.round(this.power * 100)));
   }
@@ -109,9 +124,13 @@ export class Hud {
     });
     const close = () => ($('spin-editor').hidden = true);
     $('spin-close').addEventListener('click', close);
-    $('spin-done').addEventListener('click', close);
-    $('spin-editor').addEventListener('pointerdown', (e) => {
-      if (e.target === $('spin-editor')) close();
+    // A tap anywhere outside the card closes it (on release, so the tap does
+    // not fall through to the table and start aiming).
+    let outside = false;
+    $('spin-editor').addEventListener('pointerdown', (e) => (outside = e.target === $('spin-editor')));
+    $('spin-editor').addEventListener('click', (e) => {
+      if (outside && e.target === $('spin-editor')) close();
+      outside = false;
     });
     $('spin-reset').addEventListener('click', () => this.setTip(0, 0));
     $('elev').addEventListener('input', (e) => this.setElevation(parseFloat(e.target.value)));

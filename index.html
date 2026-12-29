@@ -71,12 +71,28 @@
   }
   body.power-left .power { right: auto; left: calc(var(--sal) + var(--edge)); }
   .power-label { font: 600 11px/1 var(--display); letter-spacing: .16em; color: var(--muted); }
-  .power-track { position: relative; flex: 1; width: 14px; border-radius: 7px; background: rgba(255,255,255,.07); overflow: hidden; }
-  .power-fill { position: absolute; left: 0; right: 0; top: 0; height: 0%; border-radius: 7px; background: linear-gradient(180deg, #7d6638, var(--gold) 60%, #e7c27a); }
-  .power-ticks { position: absolute; inset: 0; background: repeating-linear-gradient(180deg, transparent 0 calc(10% - 1px), rgba(0,0,0,.45) calc(10% - 1px) 10%); }
+  /* A real cue in a recessed slot: pull it down, release to strike. The slot
+     fills with a soft gold glow behind the cue as it is drawn back, and the
+     ticks on the side read the power at a glance. */
+  .power-track { position: relative; flex: 1; width: 34px; border-radius: 17px; overflow: hidden; --pull: 0;
+    background: linear-gradient(90deg, rgba(0,0,0,.55), rgba(0,0,0,.28) 50%, rgba(0,0,0,.55));
+    box-shadow: inset 0 2px 6px rgba(0,0,0,.7), inset 0 0 0 1px rgba(255,255,255,.05); }
+  .power-glow { position: absolute; left: 0; right: 0; top: 0; height: calc(var(--pull) * 72%);
+    background: linear-gradient(180deg, rgba(201,164,92,.05), rgba(201,164,92,.38)); }
+  .power-ticks { position: absolute; top: 14%; bottom: 14%; right: 4px; width: 5px;
+    background: repeating-linear-gradient(180deg, rgba(239,233,218,.28) 0 1px, transparent 1px 10%); }
+  .power-ball { position: absolute; left: 50%; top: 5px; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%; z-index: 2;
+    background: radial-gradient(circle at 34% 30%, #ffffff 0 10%, #f3efe4 32%, #cfc9ba 72%, #8f897c 100%);
+    box-shadow: 0 3px 5px rgba(0,0,0,.55); }
+  .power-cue { position: absolute; left: 50%; top: 27px; width: 14px; height: 150%; margin-left: -7px; z-index: 1;
+    transform: translateY(calc(var(--pull) * 47%)); will-change: transform; filter: drop-shadow(0 2px 3px rgba(0,0,0,.6)); }
+  .power.striking .power-cue { transition: transform .07s cubic-bezier(.5,0,1,.5); }
+  .power-fill { display: none; }
   .power-value { font: 700 18px/1 var(--display); font-variant-numeric: tabular-nums; }
   .power-speed { font: 500 11px/1 var(--body); color: var(--muted); font-variant-numeric: tabular-nums; min-height: 11px; }
   .power.cancel .power-fill { background: rgba(217,99,79,.7); }
+  .power.cancel .power-cue { opacity: .45; }
+  .power.cancel .power-glow { background: linear-gradient(180deg, rgba(217,99,79,.05), rgba(217,99,79,.4)); }
 
   /* Spin: cue-ball face, tap to open the precise editor. */
   .spin {
@@ -165,9 +181,21 @@
   .settings-foot .btn { justify-content: center; }
 
   /* Spin editor */
-  .spin-card { width: min(360px, 100%); text-align: center; }
-  .spin-big { width: min(240px, 60vw, 46vh); aspect-ratio: 1; margin: 4px auto 14px; display: block; touch-action: none; cursor: crosshair; max-width: 100%; }
-  .spin-read { display: flex; justify-content: center; gap: 18px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; margin-bottom: 12px; }
+  /* Spin editor: ball on the left, readout + elevation on the right. Sized to
+     the screen height so it never needs scrolling, even on a phone in landscape.
+     Closes with the X or a tap anywhere outside the card. */
+  .spin-card { position: relative; width: auto; max-width: 100%; padding: 16px 18px; display: flex; align-items: center; gap: 18px; text-align: left; }
+  .spin-x { position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; }
+  .spin-big { width: min(220px, 56vh, 46vw); aspect-ratio: 1; display: block; flex: none; touch-action: none; cursor: crosshair; }
+  .spin-side { display: grid; gap: 12px; width: min(190px, 34vw); padding-top: 22px; }
+  .spin-title { margin: 0; font: 700 20px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; }
+  .spin-centre { justify-content: center; padding: 9px 14px; }
+  .spin-read { display: flex; gap: 14px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  @media (max-width: 520px) and (orientation: portrait) {
+    .spin-card { flex-direction: column; }
+    .spin-big { width: min(220px, 60vw); }
+    .spin-side { width: 100%; padding-top: 0; }
+  }
   .spin-read b { color: var(--text); font-weight: 600; }
 
   /* Scoreboard (match): two compact player cards, active one edged in gold */
@@ -353,7 +381,34 @@
 
     <div class="power glass" id="power" role="slider" aria-label="Shot power: drag down to pull the cue back, release to shoot" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
       <div class="power-label">POWER</div>
-      <div class="power-track"><div class="power-fill" id="power-fill"></div><div class="power-ticks"></div></div>
+      <div class="power-track" id="power-track">
+        <div class="power-glow"></div><div class="power-ticks"></div>
+        <div class="power-ball"></div>
+        <svg class="power-cue" id="power-cue" viewBox="0 0 14 600" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="cue-wood" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#3d6fb0"/><stop offset=".012" stop-color="#3d6fb0"/>
+              <stop offset=".012" stop-color="#f4efe2"/><stop offset=".032" stop-color="#e9e3d2"/>
+              <stop offset=".032" stop-color="#ead6ad"/><stop offset=".25" stop-color="#dcc090"/><stop offset=".42" stop-color="#c9a46c"/>
+              <stop offset=".42" stop-color="#d8d8d8"/><stop offset=".432" stop-color="#9a9a9a"/>
+              <stop offset=".432" stop-color="#3a2315"/><stop offset=".52" stop-color="#22140c"/>
+              <stop offset=".52" stop-color="#c9a45c"/><stop offset=".527" stop-color="#c9a45c"/>
+              <stop offset=".527" stop-color="#1b1b1b"/><stop offset=".68" stop-color="#262626"/>
+              <stop offset=".68" stop-color="#c9a45c"/><stop offset=".687" stop-color="#c9a45c"/>
+              <stop offset=".687" stop-color="#22140c"/><stop offset="1" stop-color="#120a06"/>
+            </linearGradient>
+            <linearGradient id="cue-round" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stop-color="#000" stop-opacity=".55"/>
+              <stop offset=".28" stop-color="#fff" stop-opacity=".38"/>
+              <stop offset=".45" stop-color="#fff" stop-opacity=".06"/>
+              <stop offset="1" stop-color="#000" stop-opacity=".6"/>
+            </linearGradient>
+          </defs>
+          <path d="M4.6 0 H9.4 L13 600 H1 Z" fill="url(#cue-wood)"/>
+          <path d="M4.6 0 H9.4 L13 600 H1 Z" fill="url(#cue-round)"/>
+        </svg>
+        <div class="power-fill" id="power-fill"></div>
+      </div>
       <div class="power-value" id="power-value">0</div>
       <div class="power-speed" id="power-speed"></div>
     </div>
@@ -563,18 +618,18 @@
 
   <!-- Spin editor -->
   <div class="overlay" id="spin-editor" hidden>
-    <div class="card spin-card">
-      <div class="panel-head"><h2>Cue tip</h2>
-        <button class="icon-btn" id="spin-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-      </div>
+    <div class="card spin-card" role="dialog" aria-label="Spin and cue elevation">
+      <button class="icon-btn spin-x" id="spin-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       <canvas class="spin-big" id="spin-big" width="480" height="480" aria-label="Drag to set where the cue tip strikes the cue ball"></canvas>
-      <div class="spin-read"><span>Side <b id="sr-side">0.00 R</b></span><span>Height <b id="sr-height">0.00 R</b></span></div>
-      <div class="row" style="text-align:left">
-        <label for="elev">Cue elevation</label><span class="val" id="elev-val">4°</span>
-        <input type="range" id="elev" min="0" max="30" step="0.5" value="4">
+      <div class="spin-side">
+        <h2 class="spin-title">Spin</h2>
+        <div class="spin-read"><span>Side <b id="sr-side">0.00 R</b></span><span>Height <b id="sr-height">0.00 R</b></span></div>
+        <div class="row">
+          <label for="elev">Elevation</label><span class="val" id="elev-val">4°</span>
+          <input type="range" id="elev" min="0" max="30" step="0.5" value="4">
+        </div>
+        <button class="btn spin-centre" id="spin-reset">Centre</button>
       </div>
-      <p class="note" style="text-align:left;margin-top:6px">Dashed ring: miscue limit (half a ball radius). Elevation never goes below what is needed to clear the rail.</p>
-      <div class="settings-foot"><button class="btn" id="spin-reset">Centre</button><button class="btn primary" id="spin-done">Done</button></div>
     </div>
   </div>
 

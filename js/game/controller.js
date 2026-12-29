@@ -398,6 +398,11 @@ export class GameController {
   // ------------------------------------------------------- ball placement
   setTool(tool) {
     this.tool = tool;
+    // Ball in hand / arranging balls: look down on the table (like the real
+    // thing, and the drag maps evenly onto the cloth). Back to the player's
+    // view once placed, see dragEnd.
+    clearTimeout(this._viewT);
+    if (this.phase === 'aim' && !this.inputLocked) this.rig.setMode(this.overview || tool ? 'overview' : 'aim');
     this.hud.setPressed('btn-place', tool === 'place');
     this.hud.setPressed('btn-edit', tool === 'edit');
     let hint = tool === 'place' ? 'Drag the cue ball to place it' : tool === 'edit' ? 'Drag any ball to set up a shot' : '';
@@ -423,7 +428,8 @@ export class GameController {
     if (this.rules && this.rules.ballInHand && !this.tool) this.setTool('place');
     if (!this.tool) return null;
     let best = null;
-    let bd = this.R * 2.2;
+    // a finger is wider than a ball on a phone: grab generously
+    let bd = this.R * 3;
     for (const b of this.world.balls) {
       if (!b.onTable) continue;
       if (this.tool === 'place' && b.id !== 0) continue;
@@ -433,21 +439,77 @@ export class GameController {
         best = b.id;
       }
     }
+    if (best !== null) {
+      // Keep the offset between the finger and the ball, so the ball does not
+      // jump under the finger when it is grabbed off-centre.
+      const b = this.world.ball(best);
+      this.grab = { id: best, dx: b.x - x, dy: b.y - y, tx: b.x, ty: b.y };
+    }
     return best;
   }
 
-  dragBall(id, [x, y]) {
+  /**
+   * Ball placement drag. The aim camera follows the cue ball, so moving the
+   * ball used to move the camera, which moved the table under the finger,
+   * which moved the ball again: it ran away from the finger, fast and jerky.
+   * Now the camera holds still while a ball is held, the pointer only sets a
+   * target, and the ball glides to it every frame (smooth and exact).
+   */
+  dragStart(id) {
     const b = this.world.ball(id);
     if (!b) return;
-    // Move toward the pointer in small steps so the ball slides around obstacles.
+    clearTimeout(this._viewT);
+    const cb = this.cueBall;
+    this.dragFocus = { x: cb && cb.onTable ? cb.x : 0, y: cb && cb.onTable ? cb.y : 0 };
+    if (!this.grab || this.grab.id !== id) this.grab = { id, dx: 0, dy: 0, tx: b.x, ty: b.y };
+  }
+
+  dragBall(id, [x, y]) {
+    if (!this.grab || this.grab.id !== id) this.dragStart(id);
+    if (!this.dragFocus) this.dragStart(id);
+    const g = this.grab;
+    if (!g) return;
+    let tx = x + g.dx;
+    let ty = y + g.dy;
+    // stay on the cloth
+    const lim = this.geom.contactDist + 0.0006;
+    const lx = this.geom.halfLength - lim;
+    const ly = this.geom.halfWidth - lim;
+    tx = Math.max(-lx, Math.min(lx, tx));
+    ty = Math.max(-ly, Math.min(ly, ty));
+    // Behind the head string: the ball's centre must stay in the kitchen.
+    if (id === 0 && this.kitchenOnly()) tx = Math.min(tx, this.geom.headString - 0.001);
+    g.tx = tx;
+    g.ty = ty;
+  }
+
+  dragEnd(id) {
+    if (this.grab && this.grab.id === id) this.moveBallToward(id, this.grab.tx, this.grab.ty, 1);
+    this.grab = null;
+    this.dragFocus = null;
+    // Cue ball placed: return to the aiming view (the tool stays on, so the
+    // hand button or another grab in this view can still move it).
+    if (id === 0 && this.tool === 'place' && !this.overview) {
+      clearTimeout(this._viewT);
+      this._viewT = setTimeout(() => {
+        if (this.phase === 'aim' && !this.grab && !this.overview) this.rig.setMode('aim');
+      }, 450);
+    }
+  }
+
+  /** Glide a held ball toward (x, y); slides around other balls in small steps. */
+  moveBallToward(id, x, y, k) {
+    const b = this.world.ball(id);
+    if (!b) return;
+    const gx = b.x + (x - b.x) * k;
+    const gy = b.y + (y - b.y) * k;
+    if (Math.hypot(gx - b.x, gy - b.y) < 1e-5) return;
     const steps = 12;
     const sx = b.x;
     const sy = b.y;
-    // Behind the head string: the ball's centre must stay in the kitchen.
-    if (id === 0 && this.kitchenOnly()) x = Math.min(x, this.geom.headString - 0.001);
     for (let i = steps; i >= 1; i--) {
-      const tx = sx + ((x - sx) * i) / steps;
-      const ty = sy + ((y - sy) * i) / steps;
+      const tx = sx + ((gx - sx) * i) / steps;
+      const ty = sy + ((gy - sy) * i) / steps;
       if (this.world.isFreeSpot(tx, ty, id)) {
         b.place(tx, ty, this.R);
         return;
@@ -461,6 +523,7 @@ export class GameController {
     if (this.aiAim) this.updateAiAim(dt);
     if (this.net) this.updateOnline(dt);
     if (this.phase === 'stroke') this.updateStroke(dt);
+    if (this.grab && this.dragFocus) this.moveBallToward(this.grab.id, this.grab.tx, this.grab.ty, 1 - Math.exp(-dt * 28));
     if (this.phase === 'rolling' || (this.stroke && this.stroke.struck)) {
       this.acc += dt;
       const h = w.params.timeStep;
@@ -499,7 +562,7 @@ export class GameController {
     // Steep (jump / massé) elevations: lift the eye above the cue line.
     this.rig.minPitch = this.phase === 'aim' && this.elevation > 8 * DEG ? this.elevation + 7 * DEG : 0;
     // While balls run, the player stays where they stood for the shot.
-    const standing = this.phase === 'aim' ? null : this.shotFocus;
+    const standing = this.dragFocus || (this.phase === 'aim' ? null : this.shotFocus);
     const focus = standing || (cb && cb.onTable ? cb : { x: 0, y: 0 });
     this.rig.update(dt, focus, this.heading, this.view.camera.aspect);
     if (this.cue.visible) this.cue.fadeNear(this.view.camera);

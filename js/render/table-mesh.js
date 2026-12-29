@@ -4,9 +4,9 @@ import { woodMaps, leatherMaps, brushedMetalMaps } from './pbr.js';
 import { IS_MOBILE, MAX_TEX } from './device.js';
 import { REFLECT_LAYER } from './reflector.js';
 
-// The rail opening is cut this much wider than the pocket hole (the bevel
-// grows the rail shape by its bevelSize); liners and lips follow the opening.
-const RAIL_OPENING = 0.0095;
+// The rail's pocket openings are cut this much wider than the slate holes;
+// the leather liners sit just inside them.
+const RAIL_OPENING = 0.0005;
 
 /**
  * 3D model of the table, built from the same geometry the physics uses so
@@ -89,7 +89,6 @@ export function buildTableMesh(geom, quality) {
   // straight above, their shadows fall under the table anyway; the cushion
   // occlusion strips fake the rest. On phones only balls and cue cast.
   const shadows = quality !== 'low' && !IS_MOBILE;
-  const outlineSamples = IS_MOBILE ? 720 : 1440;
 
   // ---- Slate bed with pocket cut-outs ----------------------------------------
   const bedShape = rectShape(hx + depth + 0.03, hy + depth + 0.03);
@@ -123,21 +122,40 @@ export function buildTableMesh(geom, quality) {
   }
 
   // ---- Wooden rails: outer rounded rectangle minus (cushion area ∪ pockets) ----
-  const innerOutline = unionOutline(hx + depth, hy + depth, geom.pockets, outlineSamples);
+  const innerOutline = pocketOutline(hx + depth, hy + depth, geom.pockets);
   const outerHX = hx + depth + railW;
   const outerHY = hy + depth + railW;
-  const railShape = roundedRectShape(outerHX, outerHY, 0.05);
-  // The bevel grows the shape by bevelSize, which also shrinks the pocket
-  // openings; cut the rail's openings that much larger so the leather shows.
-  const railOutline = unionOutline(hx + depth, hy + depth, geom.pockets.map((p) => ({ ...p, radius: p.radius + RAIL_OPENING })), outlineSamples);
-  railShape.holes.push(new THREE.Path(railOutline));
-  // Generous rounded edges (bevel) like a hand-finished rail.
-  const rail = extrude(railShape, railTop + 0.035 - 0.024, railMat, { bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.009, bevelSegments: 6, curveSegments: 12 });
+  // Two parts, so the pocket openings are exact:
+  //  - an outer band with generous rounded edges (bevel), like a hand-
+  //    finished rail. A bevel offsets every outline vertex, which on the
+  //    pocket cut-outs pushed spikes of wood into the pocket throats (the
+  //    striped slivers beside the jaws), so the band stops short of them;
+  //  - an inner band, cut along the cushions and pocket circles, unbevelled.
+  // Both share the top plane and the world-space texture coordinates, so the
+  // wood runs across the seam; the band's inner bevel is buried in the inner band.
+  let reach = 0;
+  for (const p of geom.pockets) {
+    reach = Math.max(reach, Math.abs(p.x) + p.radius - (hx + depth), Math.abs(p.y) + p.radius - (hy + depth));
+  }
+  // The bevel also pulls the band's inner wall 9 mm inward below its top, so
+  // the split sits past the farthest pocket edge (plus its leather lip) by more than that.
+  const split = Math.min(railW - 0.012, reach + 0.009 + 0.007);
+  const splitR = 0.03;
+  const railH = railTop + 0.035;
+  const outerBand = roundedRectShape(outerHX, outerHY, 0.05);
+  outerBand.holes.push(roundedRectShape(hx + depth + split, hy + depth + split, splitR));
+  const rail = extrude(outerBand, railH - 0.024, railMat, { bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.009, bevelSegments: 6, curveSegments: 12 });
   rail.position.y = -0.035;
-  rail.castShadow = shadows;
-  rail.receiveShadow = true;
-  rail.layers.enable(REFLECT_LAYER);
-  group.add(rail);
+  const innerBand = roundedRectShape(hx + depth + split, hy + depth + split, splitR);
+  innerBand.holes.push(new THREE.Path(pocketOutline(hx + depth, hy + depth, geom.pockets.map((p) => ({ ...p, radius: p.radius + RAIL_OPENING })))));
+  const railInner = extrude(innerBand, railH, railMat, { curveSegments: 12 });
+  railInner.position.y = -0.035;
+  for (const m of [rail, railInner]) {
+    m.castShadow = shadows;
+    m.receiveShadow = true;
+    m.layers.enable(REFLECT_LAYER);
+    group.add(m);
+  }
 
   // Apron and body below the rails
   const apronShape = roundedRectShape(outerHX - 0.012, outerHY - 0.012, 0.045);
@@ -182,15 +200,10 @@ export function buildTableMesh(geom, quality) {
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(p.x, -0.159, -p.y);
     group.add(floor);
-    // Leather liner just inside the rail opening. The rail's bevel pulls its
-    // cut wall in by bevelSize all the way down (to radius + 0.5 mm, and the
-    // straight edges to depth − 9 mm), so the liner sits at the hole radius
-    // and spans every part of the circle outside that shrunken rectangle;
-    // the old one stopped 7 mm short and left striped wood slivers showing
-    // beside the jaws. It runs from inside the slate hole to the rail top.
+    // Leather liner just inside the rail opening, from inside the slate hole
+    // up to the rail top, over every part of the circle outside the cushions.
     const linerR = p.radius - 0.0003;
-    const shrink = RAIL_OPENING + 0.0005;
-    const liner = arcWall(p, hx + depth - shrink, hy + depth - shrink, -0.03, railTop + 0.004, linerR);
+    const liner = arcWall(p, hx + depth - 0.0015, hy + depth - 0.0015, -0.03, railTop + 0.004, linerR);
     if (liner) group.add(new THREE.Mesh(liner, leather));
     // Rolled leather lip where the pocket meets the rail
     const lipR = linerR + 0.003;
@@ -391,28 +404,50 @@ function extrude(shape, height, material, opts = {}) {
 }
 
 /**
- * Outline of (rectangle ∪ pocket circles), sampled radially from the table
- * centre. The union is star-shaped about the origin for pocket circles that
- * straddle the rectangle edge, which is the case for every pocket here.
+ * Outline of (cushion rectangle ∪ pocket circles), built exactly: the four
+ * straight edges joined by the arc of each pocket circle that lies outside
+ * the rectangle. (The old version sampled rays from the table centre; where
+ * a ray grazed a pocket circle it cut a thin wedge across the pocket, which
+ * showed as a sliver of rail wood standing inside the corner pockets.)
+ * Counter-clockwise, in the physics plane.
  */
-function unionOutline(hw, hh, pockets, samples) {
+function pocketOutline(hw, hh, pockets, seg = IS_MOBILE ? 32 : 48) {
   const pts = [];
-  for (let i = 0; i < samples; i++) {
-    const a = (i / samples) * Math.PI * 2;
-    const c = Math.cos(a);
-    const s = Math.sin(a);
-    const rr = Math.min(Math.abs(c) > 1e-9 ? hw / Math.abs(c) : Infinity, Math.abs(s) > 1e-9 ? hh / Math.abs(s) : Infinity);
-    let r = rr;
-    for (const p of pockets) {
-      const dc = c * p.x + s * p.y;
-      const disc = dc * dc - (p.x * p.x + p.y * p.y) + p.radius * p.radius;
-      if (disc < 0) continue;
-      const near = dc - Math.sqrt(disc);
-      const far = dc + Math.sqrt(disc);
-      if (near <= rr + 0.002 && far > r) r = far;
+  const corner = (sx, sy) => pockets.find((p) => p.kind === 'corner' && p.sx === sx && p.sy === sy);
+  const side = (sy) => pockets.find((p) => p.kind === 'side' && p.sy === sy);
+  const root = (r, d) => Math.sqrt(Math.max(0, r * r - d * d));
+  // arc of p from point a to point b, the way that passes direction (ox, oy)
+  const arc = (p, ax, ay, bx, by, ox, oy) => {
+    const a0 = Math.atan2(ay - p.y, ax - p.x);
+    const a1 = Math.atan2(by - p.y, bx - p.x);
+    const TAU = Math.PI * 2;
+    let span = (((a1 - a0) % TAU) + TAU) % TAU; // counter-clockwise span
+    const toOut = (((Math.atan2(oy, ox) - a0) % TAU) + TAU) % TAU;
+    if (toOut > span) span -= TAU; // the outside is the other way round
+    for (let i = 0; i <= seg; i++) {
+      const a = a0 + (span * i) / seg;
+      pts.push(new THREE.Vector2(p.x + Math.cos(a) * p.radius, p.y + Math.sin(a) * p.radius));
     }
-    pts.push(new THREE.Vector2(c * r, s * r));
-  }
+  };
+  // where a corner pocket circle crosses the end edge (x = ±hw) and the long edge (y = ±hh)
+  const onEnd = (p) => [p.sx * hw, p.y - p.sy * root(p.radius, p.sx * hw - p.x)];
+  const onLong = (p) => [p.x - p.sx * root(p.radius, p.sy * hh - p.y), p.sy * hh];
+  const cornerArc = (p, endFirst) => {
+    const [ex, ey] = onEnd(p);
+    const [lx, ly] = onLong(p);
+    if (endFirst) arc(p, ex, ey, lx, ly, p.sx, p.sy);
+    else arc(p, lx, ly, ex, ey, p.sx, p.sy);
+  };
+  const sideArc = (p, fromX) => {
+    const dx = root(p.radius, p.sy * hh - p.y);
+    arc(p, fromX * dx, p.sy * hh, -fromX * dx, p.sy * hh, 0, p.sy);
+  };
+  cornerArc(corner(1, -1), false); // bottom edge → right end
+  cornerArc(corner(1, 1), true); // right end → top edge
+  sideArc(side(1), 1); // top edge, right to left
+  cornerArc(corner(-1, 1), false); // top edge → left end
+  cornerArc(corner(-1, -1), true); // left end → bottom edge
+  sideArc(side(-1), -1); // bottom edge, left to right
   return pts;
 }
 
