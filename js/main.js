@@ -296,6 +296,9 @@ function start(saved = {}) {
   function pause(v) {
     paused = v;
     hud.showPause(v);
+    // the loop stops updating the table while paused, so silence the cloth
+    // roll here or it hisses for the whole pause (it comes back on resume)
+    if (v) sound.rolling(0);
   }
 
   function applySettings(patch) {
@@ -407,7 +410,10 @@ function start(saved = {}) {
   // until something changes, so without this it stayed black until the
   // player touched the screen.
   const wake = () => markDirty(1500);
-  document.addEventListener('visibilitychange', () => !document.hidden && wake());
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) sound.rolling(0); // no frames run in a hidden tab
+    else wake();
+  });
   window.addEventListener('pageshow', wake);
   window.addEventListener('focus', wake);
   window.addEventListener('orientationchange', wake);
