@@ -73,14 +73,44 @@ jobs:
             cp "icons/icon-$s.png" "$RES/mipmap-$d/ic_launcher_round.png"
             cp "icons/icon-$s.png" "$RES/mipmap-$d/ic_launcher_foreground.png"
           done
+          # Every build gets a higher versionCode, so Android installs it as an
+          # update of the previous one instead of refusing it.
+          G=android/app/build.gradle
+          sed -i -E "s/versionCode [0-9]+/versionCode ${{ github.run_number }}/; s/versionName \"[^\"]*\"/versionName \"1.0.${{ github.run_number }}\"/" "$G"
+          grep -q "versionCode ${{ github.run_number }}" "$G" || { echo "versionCode not applied"; cat "$G"; exit 1; }
           npx cap sync android
 
+      # The app loads the live GitHub Pages site (capacitor.config.json
+      # server.url), so web deploys reach installed phones without a new APK.
+      # A new APK is only needed when native settings change, and it must be
+      # signed with the SAME key every time or Android refuses the update.
+      # That key lives in repository secrets (see ci/README.md). Without them
+      # the build falls back to a throwaway debug key, as before.
       - name: Build APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
-
-      - name: Name the APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk 8BallPool-Simulator.apk
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            ./gradlew assembleRelease --no-daemon
+            BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)"
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            "$BT/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+            "$BT/apksigner" sign --ks "$RUNNER_TEMP/release.keystore" \
+              --ks-pass env:KEYSTORE_PASSWORD --ks-key-alias "$KEY_ALIAS" \
+              --key-pass env:KEY_PASSWORD \
+              --out ../8BallPool-Simulator.apk "$RUNNER_TEMP/aligned.apk"
+            "$BT/apksigner" verify ../8BallPool-Simulator.apk
+            rm -f "$RUNNER_TEMP/release.keystore"
+            echo "Signed with the release key"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret not set: APK signed with a throwaway debug key, so it will not install over a previous build. See ci/README.md."
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk ../8BallPool-Simulator.apk
+          fi
 
       - name: Publish release
         uses: softprops/action-gh-release@v2

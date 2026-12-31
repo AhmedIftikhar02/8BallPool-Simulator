@@ -13,6 +13,41 @@ Files used by the Android build:
   full screen (status bar and bottom navigation bar hidden, edge to edge under
   the camera cutout, bars come back only briefly on an edge swipe).
 
+## Live updates in the Android app
+
+The app loads the live site (`server.url` in `capacitor.config.json`), so every
+push that deploys GitHub Pages reaches installed phones the next time the app
+opens. No reinstall needed. If the phone is offline on the very first launch,
+the copy bundled in the APK is shown instead (`errorPath`); after that the
+site's service worker keeps an offline copy.
+
+A new APK is only needed when native things change (icon, orientation,
+`MainActivity.java`, Capacitor version).
+
+## App signing key (set once)
+
+Android only installs an APK over an existing one when both are signed with the
+same key. Without the secrets below, every CI build gets a new random debug key
+and phones must uninstall the old app first (which also wipes its settings).
+
+Create a key once, on any computer with Java:
+
+```bash
+keytool -genkeypair -v -keystore release.keystore -alias pool -keyalg RSA -keysize 2048 -validity 10000
+```
+
+Then add four repository secrets under Settings → Secrets and variables → Actions:
+
+| Secret | Value |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | output of `base64 -i release.keystore` (one line) |
+| `ANDROID_KEYSTORE_PASSWORD` | the keystore password you chose |
+| `ANDROID_KEY_ALIAS` | `pool` (or the alias you used) |
+| `ANDROID_KEY_PASSWORD` | the key password (same as the keystore password if you pressed Enter) |
+
+Keep `release.keystore` and its password somewhere safe and never commit it: a
+lost key means one more uninstall, a leaked key lets others sign "updates".
+
 ## Optional: TURN relay for online play
 
 Online 1v1 connects the two phones directly. Some networks (many mobile-data

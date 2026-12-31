@@ -3,6 +3,10 @@
   "appName": "8 Ball Pool Simulator",
   "webDir": "www",
   "backgroundColor": "#0b100e",
+  "server": {
+    "url": "https://ahmediftikhar02.github.io/8BallPool-Simulator/",
+    "errorPath": "index.html"
+  },
   "android": {
     "backgroundColor": "#0b100e"
   }
