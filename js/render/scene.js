@@ -380,7 +380,8 @@ export class SceneView {
     this.renderer.domElement.style.height = '100%';
     this.camera.aspect = w / h;
     // Keep the table framed on narrow screens by widening the vertical FOV.
-    this.camera.fov = this.camera.aspect < 1.3 ? 52 : 42;
+    // compact (phone) layout: a little wider so the far end of the table is not tiny
+    this.camera.fov = this.camera.aspect < 1.3 ? 52 : document.body.classList.contains('compact') ? 47 : 42;
     this.camera.updateProjectionMatrix();
     if (this.reflection) {
       const pr = this.renderer.getPixelRatio();

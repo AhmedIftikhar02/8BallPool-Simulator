@@ -21,6 +21,14 @@ import { getStats, resetStats } from './game/stats-store.js';
 
 function start(saved = {}) {
   document.body.classList.toggle('mobile', IS_MOBILE);
+  // Compact layout (phones, short screens): see the "Compact layout" CSS block.
+  const compactMQ = matchMedia('(pointer: coarse), (max-height: 520px)');
+  const applyCompact = () => {
+    document.body.classList.toggle('compact', compactMQ.matches);
+    const cam = document.getElementById('btn-camera');
+    cam.title = compactMQ.matches ? 'View: aim · table · 360° (C)' : 'Table view (C)';
+  };
+  applyCompact();
   const settings = loadSettings();
   const stage = document.getElementById('stage');
   const view = new SceneView(stage, settings.quality);
@@ -52,7 +60,9 @@ function start(saved = {}) {
     onUndo: () => game.undo(),
     onTogglePlace: () => game.toggleTool('place'),
     onToggleEdit: () => game.toggleTool('edit'),
-    onToggleCamera: () => game.toggleOverview(),
+    onToggleCamera: () => (document.body.classList.contains('compact') ? game.cycleView() : game.toggleOverview()),
+    canReplay: () => game.canReplay() || game.phase === 'replay',
+    isPractice: () => game.mode === 'practice',
     onToggleOrbit: () => game.toggleOrbit(),
     onReplay: () => game.toggleReplay(),
     onStartPractice: () => {
@@ -83,6 +93,8 @@ function start(saved = {}) {
       pause(false);
       game.endReplay();
       game.exitOrbit();
+      hud.setWaiting(false);
+      hud.closeMore();
       hud.hideMatchOverlays();
       game.blocked = false;
       game.leaveOnline();
@@ -118,6 +130,12 @@ function start(saved = {}) {
   const cue = new CueView(view.scene);
   const aimLine = new AimLine(view.scene);
   const rig = new CameraRig(view.camera);
+  // phones: stand a little further back so the whole table is in view
+  if (document.body.classList.contains('compact')) rig.zoomT = 0.6;
+  compactMQ.addEventListener('change', () => {
+    applyCompact();
+    view.resize && view.resize();
+  });
   game = new GameController({ view, balls, cue, aimLine, rig, hud, sound, settings, haptics });
   const particles = new Particles(view.scene, { motes: (QUALITY[settings.quality] || QUALITY.high).motes });
   game.particles = particles;
@@ -272,6 +290,7 @@ function start(saved = {}) {
       else if (!document.getElementById('drills').hidden) document.getElementById('drills').hidden = true;
       else if (!document.getElementById('settings').hidden) hud.closeSettings();
       else if (!document.getElementById('spin-editor').hidden) document.getElementById('spin-editor').hidden = true;
+      else if (!document.getElementById('more-sheet').hidden) hud.closeMore();
       else if (game.phase === 'replay') game.toggleReplay();
       else if (rig.orbit) game.exitOrbit();
       else pause(!paused);

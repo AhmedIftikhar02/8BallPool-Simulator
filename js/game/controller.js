@@ -196,6 +196,8 @@ export class GameController {
     this.clearDrill();
     this.rerack();
     this.hud.setMode('2p', game);
+    const gameName = game === 'nine' ? '9-Ball' : '8-Ball';
+    this.hud.setMatchTag(this.ai ? gameName : `2P · ${gameName}`);
     this.beginTurn({ reasons: ['Break — cue ball in hand behind the head string'], first: true });
   }
 
@@ -551,6 +553,11 @@ export class GameController {
     if (this.phase === 'stroke') this.updateStroke(dt);
     if (this.phase === 'replay') this.updateReplay(dt);
     this.updateReplayButton();
+    const waiting = !!this.rules && this.inputLocked;
+    if (waiting !== this._waiting) {
+      this._waiting = waiting;
+      this.hud.setWaiting(waiting);
+    }
     if (this.grab && this.dragFocus) this.moveBallToward(this.grab.id, this.grab.tx, this.grab.ty, 1 - Math.exp(-dt * 28));
     if (this.phase === 'rolling' || (this.stroke && this.stroke.struck)) {
       this.acc += dt;
@@ -964,6 +971,21 @@ export class GameController {
     this.hud.setPressed('btn-camera', this.overview);
   }
 
+  /** Compact layout's single View button: aim → table → 360° → aim. */
+  cycleView() {
+    if (this.phase === 'menu') return;
+    if (this.rig.orbit) {
+      this.exitOrbit();
+      if (this.overview) this.toggleOverview();
+      this.hud.toast('View · Aim', 1200);
+    } else if (this.overview) {
+      this.enterOrbit();
+    } else {
+      this.toggleOverview();
+      this.hud.toast('View · Table', 1200);
+    }
+  }
+
   // ------------------------------------------------------------ 360° view
   toggleOrbit() {
     if (this.phase === 'menu') return;
@@ -1111,6 +1133,7 @@ export class GameController {
     this.rerack();
     this.hud.hideMatchOverlays();
     this.hud.setMode('2p', game);
+    this.hud.setMatchTag(game === 'nine' ? 'Online · 9-Ball' : 'Online', true);
   }
 
   /** Host: deal a rack and start (or restart) the match on both phones. */

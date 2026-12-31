@@ -167,6 +167,66 @@
   .il-item { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text); white-space: nowrap; }
   .il-item svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
   @keyframes tip-in { from { opacity: 0; transform: translateY(-4px); } }
+  /* ---------------------------------------------------------------------
+     Compact layout: phones (touch) and short screens, mostly landscape.
+     Fewer, smaller controls so the table gets the screen: one slim
+     scoreboard pill, View + More on the right (practice tools live in More),
+     a slim power bar, a small spin ball and aim wheel. body.compact is set
+     from JS with the same media query (main.js).
+     ------------------------------------------------------------------- */
+  .compact-only, .sb-tag, .sb-vs, .ic-compact { display: none; }
+  body.compact .compact-only:not([hidden]) { display: flex; }
+  body.compact .ic-compact { display: block; }
+  body.compact .ic-wide { display: none; }
+  body.compact .icon-btn { width: 34px; height: 34px; border-radius: 10px; }
+  body.compact .icon-btn svg { width: 17px; height: 17px; }
+  body.compact .top-left, body.compact .top-right { top: calc(var(--sat) + 8px); gap: 6px; }
+  body.compact .top-left { left: calc(var(--sal) + 10px); }
+  body.compact .top-right { right: calc(var(--sar) + 10px); }
+  body.compact #mode-chip,
+  body.compact #btn-orbit, body.compact #btn-replay, body.compact #btn-drills, body.compact #btn-rerack,
+  body.compact #btn-undo, body.compact #btn-place, body.compact #btn-edit { display: none !important; }
+  body.compact .scoreboard { top: calc(var(--sat) + 8px); gap: 0; padding: 3px; border-radius: 12px; background: rgba(10, 14, 12, .78); border: 1px solid rgba(255, 255, 255, .08); display: flex; align-items: center; }
+  body.compact .scoreboard[hidden] { display: none; }
+  body.compact .scoreboard .player { background: transparent; border: 0; box-shadow: none; padding: 4px 10px; min-width: 0; border-radius: 9px; display: flex; align-items: center; gap: 8px; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  body.compact .scoreboard .player.active { background: rgba(201, 164, 92, .16); box-shadow: inset 0 0 0 1px rgba(201, 164, 92, .55); }
+  body.compact .p-head { gap: 6px; }
+  body.compact .p-name { font-size: 11px; max-width: 90px; }
+  body.compact .p-group { font-size: 10px; }
+  body.compact .p-balls { gap: 3px; margin: 0; }
+  body.compact .pb { width: 8px; height: 8px; }
+  body.compact .sb-vs { display: block; font: 600 9px/1 var(--display); letter-spacing: .14em; color: var(--muted); padding: 0 4px; }
+  body.compact .sb-tag { display: flex; align-items: center; gap: 5px; font: 600 9px/1 var(--display); letter-spacing: .14em; color: var(--gold); padding: 0 8px 0 6px; text-transform: uppercase; white-space: nowrap; }
+  body.compact .sb-tag.online::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #6fcf8f; }
+  body.compact .power { width: 40px; height: 56vh; right: calc(var(--sar) + 10px); padding: 8px 0 6px; border-radius: 14px; background: rgba(10, 14, 12, .62); }
+  body.compact.power-left .power { right: auto; left: calc(var(--sal) + 10px); }
+  body.compact .power-label, body.compact .power-speed { display: none; }
+  body.compact .power-value { font-size: 12px; }
+  body.compact .spin { left: calc(var(--sal) + 10px); bottom: calc(var(--sab) + 10px); padding: 4px; border-radius: 12px; background: rgba(10, 14, 12, .6); }
+  body.compact.power-left .spin { left: auto; right: calc(var(--sar) + 10px); }
+  body.compact .spin canvas { width: 42px; height: 42px; }
+  body.compact .spin-meta { display: none; }
+  body.compact .fine { height: 26px; width: 30vw; bottom: calc(var(--sab) + 10px); border-radius: 10px; opacity: .85; background: rgba(10, 14, 12, .55); }
+  body.compact .fine-label { display: none; }
+  body.compact .hint { bottom: calc(var(--sab) + 44px); font-size: 11px; padding: 4px 10px; max-width: calc(100vw - 2 * (10px + 64px)); }
+  body.compact .toast { top: calc(var(--sat) + 48px); font-size: 11px; padding: 6px 12px; }
+  body.compact .drillbar { top: calc(var(--sat) + 8px); padding: 3px 4px 3px 12px; border-radius: 12px; max-width: calc(100vw - 2 * 10px - 2 * 90px); }
+  body.compact .drillbar .icon-btn { width: 28px; height: 28px; }
+  body.compact .db-title { font-size: 11px; }
+  body.compact .db-stats { font-size: 10px; display: block; }
+  body.compact:has(#drillbar:not([hidden])) .toast { top: calc(var(--sat) + 48px); }
+  /* while the AI or the friend plays, your controls step back */
+  body.compact.waiting .power, body.compact.waiting .fine, body.compact.waiting .spin { opacity: .35; }
+  .replay-chip { position: absolute; right: calc(var(--sar) + 60px); bottom: calc(var(--sab) + 10px); align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; background: rgba(10, 14, 12, .78); border: 1px solid rgba(201, 164, 92, .5); color: var(--gold); font: 600 10px/1 var(--display); letter-spacing: .14em; text-transform: uppercase; cursor: pointer; }
+  body.compact.power-left .replay-chip { right: calc(var(--sar) + 10px); }
+  .replay-chip svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .more-sheet { position: absolute; right: calc(var(--sar) + 10px); top: calc(var(--sat) + 50px); z-index: 30; padding: 8px; border-radius: 14px; background: rgba(10, 14, 12, .95); border: 1px solid rgba(255, 255, 255, .1); display: grid; grid-template-columns: repeat(3, 78px); gap: 6px; max-height: calc(100vh - var(--sat) - var(--sab) - 64px); overflow-y: auto; }
+  .more-sheet[hidden] { display: none; }
+  .more-sheet button { display: grid; justify-items: center; gap: 5px; padding: 9px 4px; border-radius: 10px; border: 0; background: rgba(255, 255, 255, .05); font: 500 10px/1.2 var(--body); color: var(--text); text-align: center; cursor: pointer; }
+  .more-sheet button:disabled { opacity: .35; cursor: default; }
+  .more-sheet button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--gold); color: var(--gold); }
+  .more-sheet svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  #btn-more[aria-expanded="true"] { border-color: var(--gold); color: var(--gold); }
   .confirm-text { margin: 0 0 4px; color: var(--muted); font-size: 14px; line-height: 1.4; }
   .btn.primary { background: linear-gradient(180deg, #d4b06a, #b48d45); border-color: transparent; color: #17120a; }
   .btn small { font: 500 11px/1 var(--body); letter-spacing: 0; text-transform: none; opacity: .7; }
@@ -381,7 +441,9 @@
       <div class="mode-chip glass" id="mode-chip">Practice</div>
     </div>
     <div class="scoreboard" id="scoreboard" hidden>
+      <span class="sb-tag" id="sb-tag"></span>
       <div class="player glass" id="p0"><div class="p-head"><span class="p-turn" aria-hidden="true"></span><span class="p-name"></span><span class="p-group"></span></div><div class="p-balls"></div></div>
+      <span class="sb-vs" aria-hidden="true">VS</span>
       <div class="player glass" id="p1"><div class="p-head"><span class="p-turn" aria-hidden="true"></span><span class="p-name"></span><span class="p-group"></span></div><div class="p-balls"></div></div>
     </div>
     <div class="drillbar glass" id="drillbar" hidden>
@@ -416,7 +478,11 @@
         <svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="4"/><path d="M17.5 7.6 21 8.2l-1 3.3"/><circle cx="12" cy="12" r="1.6"/></svg>
       </button>
       <button class="icon-btn" id="btn-camera" title="Table view (C)" aria-label="Toggle table view" aria-pressed="false">
-        <svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="8" cy="12" r="1"/><circle cx="16" cy="12" r="1"/></svg>
+        <svg class="ic-wide" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="8" cy="12" r="1"/><circle cx="16" cy="12" r="1"/></svg>
+        <svg class="ic-compact" viewBox="0 0 24 24"><path d="M3 8V5h3M21 8V5h-3M3 16v3h3M21 16v3h-3"/><circle cx="12" cy="12" r="3.2"/></svg>
+      </button>
+      <button class="icon-btn compact-only" id="btn-more" title="More" aria-label="More options" aria-expanded="false" aria-controls="more-sheet">
+        <svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/></svg>
       </button>
     </div>
 
@@ -465,6 +531,14 @@
 
     <div class="hint" id="hint"></div>
     <div class="toast glass" id="toast"></div>
+    <button class="replay-chip compact-only" id="replay-chip" type="button" hidden>
+      <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4.5h4.5"/></svg>Replay
+    </button>
+    <div class="more-sheet" id="more-sheet" role="menu" hidden></div>
+    <!-- icons used by the More menu -->
+    <span id="spin-ico" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="14" cy="10" r="1.6"/></svg></span>
+    <span id="settings-ico" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg></span>
+    <span id="guide-ico" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5v.6"/><circle cx="12" cy="17" r=".6"/></svg></span>
     <div class="fps" id="fps" hidden></div>
   </div>
 

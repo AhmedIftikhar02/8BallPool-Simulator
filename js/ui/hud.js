@@ -288,6 +288,18 @@ export class Hud {
     on('btn-camera', () => this.cb.onToggleCamera());
     on('btn-orbit', () => this.cb.onToggleOrbit());
     on('btn-replay', () => this.cb.onReplay());
+    on('replay-chip', () => this.cb.onReplay());
+    on('btn-more', () => ($('more-sheet').hidden ? this.openMore() : this.closeMore()));
+    // a tap anywhere else closes the More menu
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        if ($('more-sheet').hidden) return;
+        if (e.target.closest('#more-sheet, #btn-more')) return;
+        this.closeMore();
+      },
+      true
+    );
     on('menu-practice', () => this.cb.onStartPractice());
     on('btn-drills', () => this.openDrills());
     on('pause-guide', () => this.showGuide());
@@ -414,6 +426,66 @@ export class Hud {
 
   showReplayButton(v) {
     $('btn-replay').hidden = !v;
+    $('replay-chip').hidden = !v;
+  }
+
+  // ------------------------------------------------- compact layout: More menu
+  /** Practice tools and less used actions, in one menu on phones. */
+  openMore() {
+    const sheet = $('more-sheet');
+    sheet.innerHTML = '';
+    const icon = (id) => {
+      const svg = $(id) && $(id).querySelector('svg');
+      return svg ? svg.cloneNode(true) : null;
+    };
+    const item = (label, iconId, action, { disabled = false, pressed = null } = {}) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      const svg = icon(iconId);
+      if (svg) b.append(svg);
+      b.append(el('span', '', label));
+      b.disabled = disabled;
+      if (pressed !== null) b.setAttribute('aria-pressed', String(pressed));
+      b.addEventListener('click', () => {
+        this.closeMore();
+        action();
+      });
+      sheet.append(b);
+    };
+    const click = (id) => () => $(id).click();
+    const pressed = (id) => $(id).getAttribute('aria-pressed') === 'true';
+    if (this.cb.isPractice()) {
+      item('Drills', 'btn-drills', click('btn-drills'));
+      item('Re-rack', 'btn-rerack', click('btn-rerack'));
+      item('Repeat shot', 'btn-undo', click('btn-undo'));
+      item('Move cue ball', 'btn-place', click('btn-place'), { pressed: pressed('btn-place') });
+      item('Arrange balls', 'btn-edit', click('btn-edit'), { pressed: pressed('btn-edit') });
+    }
+    item('Replay', 'btn-replay', () => this.cb.onReplay(), { disabled: !this.cb.canReplay() });
+    item('360° view', 'btn-orbit', click('btn-orbit'), { pressed: pressed('btn-orbit') });
+    item('Spin & elevation', 'spin-ico', () => $('spin').click());
+    item('Settings', 'settings-ico', () => this.openSettings());
+    if (!this.cb.isPractice()) item('How to play', 'guide-ico', () => this.showGuide());
+    sheet.hidden = false;
+    $('btn-more').setAttribute('aria-expanded', 'true');
+  }
+
+  closeMore() {
+    $('more-sheet').hidden = true;
+    $('btn-more').setAttribute('aria-expanded', 'false');
+  }
+
+  /** Small label at the left of the compact scoreboard: game / online / 2 players. */
+  setMatchTag(text, online = false) {
+    const t = $('sb-tag');
+    t.textContent = text;
+    t.classList.toggle('online', online);
+  }
+
+  /** The AI or the friend is playing: the local controls step back. */
+  setWaiting(v) {
+    document.body.classList.toggle('waiting', v);
   }
 
   setPressed(id, v) {
@@ -712,6 +784,7 @@ export class Hud {
   }
 
   setMode(mode, game = 'eight') {
+    this.closeMore();
     document.body.classList.toggle('body-2p', mode === '2p');
     $('scoreboard').hidden = mode !== '2p';
     $('mode-chip').textContent = mode === '2p' ? (game === 'nine' ? '9-Ball' : '8-Ball') : 'Practice';
