@@ -109,6 +109,7 @@ export class OnlineUI {
     const code = cleanCode($('online-code').value);
     if (code.length < 4) {
       this.error('Enter the 4-letter room code');
+      $('online-code').focus();
       return;
     }
     this.sound.unlock();
@@ -231,7 +232,8 @@ export class OnlineUI {
 
   showLost(text, canRetry) {
     $('nl-title').textContent = canRetry ? 'Connection lost' : 'Match ended';
-    $('nl-text').textContent = text + (canRetry ? (this.link.isHost ? ' Your friend can rejoin with the same code.' : ' Tap Reconnect to rejoin.') : '');
+    $('nl-text').textContent =
+      text + (canRetry ? (this.link.isHost ? ` Your friend can rejoin with code ${this.link.code}.` : ' Tap Reconnect to rejoin.') : '');
     $('nl-retry').hidden = !canRetry;
     $('netlost').hidden = false;
   }

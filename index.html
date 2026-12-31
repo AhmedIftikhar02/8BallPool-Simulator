@@ -141,6 +141,8 @@
   }
   .btn:hover { background: rgba(255,255,255,.07); border-color: rgba(201,164,92,.45); }
   .btn:active { transform: scale(.99); }
+  .update-ready { position: fixed; left: 50%; bottom: calc(var(--sab) + 120px); transform: translateX(-50%); z-index: 50; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--gold); color: var(--gold); font: 600 13px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; cursor: pointer; }
+  .confirm-text { margin: 0 0 4px; color: var(--muted); font-size: 14px; line-height: 1.4; }
   .btn.primary { background: linear-gradient(180deg, #d4b06a, #b48d45); border-color: transparent; color: #17120a; }
   .btn small { font: 500 11px/1 var(--body); letter-spacing: 0; text-transform: none; opacity: .7; }
   .btn[disabled] { opacity: .45; cursor: not-allowed; }
@@ -443,10 +445,10 @@
         <p>9-ft table · physics-based simulation</p>
       </div>
       <div class="stack">
-        <button class="btn" id="menu-ai">Play vs Computer <small>8-ball · 3 levels</small></button>
+        <button class="btn primary" id="menu-ai">Play vs Computer <small>8-ball · 3 levels</small></button>
         <button class="btn" id="menu-online">Play Online <small>with a friend · room code</small></button>
         <button class="btn" id="menu-play">Play Game <small>2 players · same device</small></button>
-        <button class="btn primary" id="menu-practice">Practice Mode <small>Solo table</small></button>
+        <button class="btn" id="menu-practice">Practice Mode <small>Solo table</small></button>
         <button class="btn" id="menu-settings">Settings</button>
         <a class="btn" id="menu-app" href="https://github.com/AhmedIftikhar02/8BallPool-Simulator/releases/latest/download/8BallPool-Simulator.apk" target="_blank" rel="noopener">Download mobile app <small>Android · APK</small></a>
       </div>
@@ -588,7 +590,7 @@
         <button class="icon-btn" id="guide-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
       <dl class="guide" id="guide-list"></dl>
-      <p class="note">Only one aiming line is shown: it stops where the cue ball would first touch a ball or cushion. Where the balls go after that is up to you.</p>
+      <p class="note">The aiming line stops where the cue ball would first touch a ball or cushion. For more help, choose <b>Guideline</b> under Settings → Controls → Aim guide: it also shows the ghost ball and where both balls head (straight-line geometry, before spin). <b>None</b> hides the line.</p>
       <div class="settings-foot"><button class="btn primary" id="guide-ok" style="justify-content:center">Got it</button></div>
     </div>
   </div>
@@ -597,11 +599,16 @@
   <div class="overlay" id="pause" hidden>
     <div class="card">
       <div class="panel-head"><h2>Paused</h2></div>
-      <div class="stack">
+      <div class="stack" id="pause-main">
         <button class="btn primary" id="pause-resume">Resume</button>
         <button class="btn" id="pause-settings">Settings</button>
         <button class="btn" id="pause-guide">Controls</button>
         <button class="btn ghost" id="pause-menu">Main menu</button>
+      </div>
+      <div class="stack" id="pause-confirm" hidden>
+        <p class="confirm-text" id="pause-confirm-text">Leave this match? It will not be saved.</p>
+        <button class="btn primary" id="pause-stay">Keep playing</button>
+        <button class="btn ghost" id="pause-leave">Leave match</button>
       </div>
     </div>
   </div>

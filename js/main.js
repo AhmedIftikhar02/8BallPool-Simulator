@@ -91,6 +91,12 @@ function start(saved = {}) {
       hud.showHud(false);
       hud.showMenu(true);
       game.phase = 'menu';
+      sound.rolling(0);
+    },
+    // 'online' | 'match' while a game is being played, false otherwise
+    matchLive: () => {
+      if (game.mode !== '2p' || !game.rules || game.rules.winner !== null) return false;
+      return game.net ? 'online' : 'match';
     },
     getSettings: () => settings,
     getGeometry: () => game.geom,

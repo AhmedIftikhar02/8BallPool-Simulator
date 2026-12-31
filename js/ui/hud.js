@@ -345,7 +345,21 @@ export class Hud {
     on('menu-settings', () => this.openSettings());
     on('pause-resume', () => this.cb.onResume());
     on('pause-settings', () => this.openSettings());
-    on('pause-menu', () => this.cb.onMainMenu());
+    on('pause-menu', () => {
+      // Leaving a live match throws it away: ask first (practice just goes).
+      const live = this.cb.matchLive && this.cb.matchLive();
+      if (!live) return this.cb.onMainMenu();
+      $('pause-confirm-text').textContent =
+        live === 'online' ? 'Leave the online match? Your friend will see that you left.' : 'Leave this match? It will not be saved.';
+      $('pause-main').hidden = true;
+      $('pause-confirm').hidden = false;
+      $('pause-stay').focus();
+    });
+    on('pause-stay', () => {
+      $('pause-confirm').hidden = true;
+      $('pause-main').hidden = false;
+    });
+    on('pause-leave', () => this.cb.onMainMenu());
     on('settings-close', () => this.closeSettings());
     on('settings-done', () => this.closeSettings());
     on('rotate-dismiss', () => document.body.classList.add('allow-portrait'));
@@ -372,6 +386,8 @@ export class Hud {
 
   showPause(v) {
     $('pause').hidden = !v;
+    $('pause-main').hidden = false;
+    $('pause-confirm').hidden = true;
   }
 
   setHint(t) {
