@@ -279,6 +279,7 @@ export class Hud {
   // -------------------------------------------------------------- buttons
   bindButtons() {
     const on = (id, fn) => $(id).addEventListener('click', fn);
+    this.bindLongPressLabels();
     on('btn-pause', () => this.cb.onPause());
     on('btn-rerack', () => this.cb.onRerack());
     on('btn-undo', () => this.cb.onUndo());
@@ -618,10 +619,122 @@ export class Hud {
   }
 
   // ---------------------------------------------------------------- match
+  // ------------------------------------------------- icon labels on phones
+  /** Name of an icon button for its label: the tooltip text without the keyboard key. */
+  iconName(btn) {
+    return (btn.getAttribute('title') || btn.getAttribute('aria-label') || '').replace(/\s*\([^)]*\)\s*$/, '');
+  }
+
+  /** Touch screens have no hover tooltips: a long press on an icon shows its name (and does not press it). */
+  bindLongPressLabels() {
+    let timer = 0;
+    let start = null;
+    let suppress = null;
+    const tip = document.createElement('div');
+    tip.className = 'icon-tip';
+    tip.setAttribute('role', 'tooltip');
+    tip.hidden = true;
+    document.body.append(tip);
+    this._iconTip = tip;
+    const hideSoon = () => {
+      clearTimeout(this._tipHide);
+      this._tipHide = setTimeout(() => (tip.hidden = true), 1400);
+    };
+    document.querySelectorAll('.top-left .icon-btn, .top-right .icon-btn, .drillbar .icon-btn').forEach((btn) => {
+      btn.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse') return;
+        start = { x: e.clientX, y: e.clientY };
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          suppress = btn;
+          this.placeTip(tip, btn, this.iconName(btn));
+          if (navigator.vibrate) navigator.vibrate(8);
+        }, 450);
+      });
+      btn.addEventListener('pointermove', (e) => {
+        if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 12) clearTimeout(timer);
+      });
+      const end = () => {
+        clearTimeout(timer);
+        start = null;
+        if (!tip.hidden) hideSoon();
+      };
+      btn.addEventListener('pointerup', end);
+      btn.addEventListener('pointercancel', end);
+      btn.addEventListener('pointerleave', end);
+      btn.addEventListener('contextmenu', (e) => e.preventDefault()); // no system menu on a long press
+      // the long press only showed the name: swallow the click that follows
+      btn.addEventListener(
+        'click',
+        (e) => {
+          if (suppress === btn) {
+            suppress = null;
+            e.stopImmediatePropagation();
+            e.preventDefault();
+          }
+        },
+        true
+      );
+    });
+  }
+
+  placeTip(tip, btn, text) {
+    tip.textContent = text;
+    tip.hidden = false;
+    const r = btn.getBoundingClientRect();
+    const w = tip.offsetWidth;
+    const x = Math.min(window.innerWidth - w - 6, Math.max(6, r.left + r.width / 2 - w / 2));
+    tip.style.left = `${x}px`;
+    tip.style.top = `${r.bottom + 6}px`;
+  }
+
+  /**
+   * First time in practice on a touch screen: show every toolbar icon's name
+   * for a few seconds, so the icons are learnt once.
+   */
+  maybeIntroIconLabels() {
+    if (!matchMedia('(pointer: coarse)').matches) return;
+    try {
+      if (localStorage.getItem('pool-sim-icon-labels-seen')) return;
+      localStorage.setItem('pool-sim-icon-labels-seen', '1');
+    } catch {
+      /* storage blocked: show them this time anyway */
+    }
+    setTimeout(() => this.showIconLegend(), 500);
+  }
+
+  /** A small card under the toolbar: every visible icon with its name. Tap or wait to close. */
+  showIconLegend() {
+    document.querySelectorAll('.icon-legend').forEach((n) => n.remove());
+    const card = document.createElement('div');
+    card.className = 'icon-legend glass';
+    card.append(el('p', 'il-head', 'Long-press any icon to see its name'));
+    const grid = el('div', 'il-grid');
+    document.querySelectorAll('.top-right .icon-btn').forEach((btn) => {
+      if (btn.hidden || !btn.offsetParent) return;
+      const item = el('div', 'il-item');
+      const svg = btn.querySelector('svg');
+      if (svg) item.append(svg.cloneNode(true));
+      item.append(el('span', '', this.iconName(btn)));
+      grid.append(item);
+    });
+    card.append(grid);
+    document.body.append(card);
+    const bar = document.querySelector('.top-right').getBoundingClientRect();
+    const power = $('power').getBoundingClientRect();
+    const right = power.width ? window.innerWidth - power.left + 8 : window.innerWidth - bar.right;
+    card.style.top = `${bar.bottom + 8}px`;
+    card.style.right = `${Math.max(8, right)}px`;
+    const close = () => card.remove();
+    card.addEventListener('pointerdown', close);
+    setTimeout(close, 6000);
+  }
+
   setMode(mode, game = 'eight') {
     document.body.classList.toggle('body-2p', mode === '2p');
     $('scoreboard').hidden = mode !== '2p';
     $('mode-chip').textContent = mode === '2p' ? (game === 'nine' ? '9-Ball' : '8-Ball') : 'Practice';
+    if (mode === 'practice') this.maybeIntroIconLabels();
     this.setHint('');
   }
 
