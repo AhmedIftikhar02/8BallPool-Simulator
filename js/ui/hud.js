@@ -349,9 +349,10 @@ export class Hud {
     on('settings-close', () => this.closeSettings());
     on('settings-done', () => this.closeSettings());
     on('rotate-dismiss', () => document.body.classList.add('allow-portrait'));
-    document.querySelectorAll('.tab').forEach((t) =>
+    const settingsTabs = document.querySelectorAll('#settings .tab[data-tab]');
+    settingsTabs.forEach((t) =>
       t.addEventListener('click', () => {
-        document.querySelectorAll('.tab').forEach((x) => x.setAttribute('aria-selected', String(x === t)));
+        settingsTabs.forEach((x) => x.setAttribute('aria-selected', String(x === t)));
         this.renderSettings(t.dataset.tab);
       })
     );
@@ -629,7 +630,9 @@ export class Hud {
   // ------------------------------------------------------------- settings
   openSettings() {
     $('settings').hidden = false;
-    const sel = document.querySelector('.tab[aria-selected="true"]');
+    // Scope to the settings tabs: the practice panel also has .tab buttons
+    // (data-dtab), and matching one of those rendered an empty panel.
+    const sel = document.querySelector('#settings .tab[data-tab][aria-selected="true"]');
     this.renderSettings(sel ? sel.dataset.tab : 'graphics');
   }
 
