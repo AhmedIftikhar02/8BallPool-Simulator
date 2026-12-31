@@ -955,10 +955,35 @@ export class GameController {
     this.beginTurn({ reasons: ['Break — cue ball in hand behind the head string'], first: true });
   }
 
-  /** Guest: the host dealt a rack. */
+  /**
+   * Host: a friend joined a match that is already running (they reloaded the
+   * page or restarted the app, so their phone has no game). Hand them the
+   * table as it stands instead of a fresh rack.
+   */
+  netResume() {
+    const n = this.net;
+    if (!n || n.seat !== 0) return;
+    n.link.send({
+      t: 'start',
+      resume: true,
+      names: this.matchNames,
+      breaker: this.rules.breaker,
+      seq: n.seq,
+      snap: this.world.snapshot(),
+      params: { ...this.world.params },
+      rules: plainRules(this.rules),
+      turn: this.lastTurn || { reasons: [''] },
+    });
+  }
+
+  /** Guest: the host dealt a rack, or handed over a match in progress. */
   netStart(link, m) {
     this.beginOnline(link, 1, m.names, m.breaker);
     this.world.setParams(m.params);
+    if (m.resume) {
+      this.applyNetState({ seq: m.seq || 0, snap: m.snap, rules: m.rules, turn: m.turn });
+      return;
+    }
     this.world.restore(m.snap);
     Object.assign(this.rules, m.rules);
     this.beginTurn({ reasons: ['Break — cue ball in hand behind the head string'], first: true });

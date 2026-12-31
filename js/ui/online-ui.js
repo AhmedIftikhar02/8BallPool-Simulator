@@ -197,6 +197,11 @@ export class OnlineUI {
         $('online').hidden = true;
         this.enterGame();
         this.game.netHostStart(this.link, [this.myName, this.peerName], 0);
+      } else if (this.link.isHost) {
+        // A friend with no game on their phone (page reloaded, app restarted)
+        // joined our running match: send them the table as it stands.
+        $('netlost').hidden = true;
+        this.game.netResume();
       }
       return;
     }
