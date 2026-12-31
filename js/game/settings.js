@@ -6,7 +6,9 @@ export const DEFAULT_SETTINGS = {
   quality: 'high',
   autoQuality: true, // lower resolution, then shadows, if the frame rate drops
   sfxVolume: 0.8,
-  musicVolume: 0,
+  musicVolume: 0.3, // lounge jazz, generated live
+  crowdVolume: 0.7, // applause and "ooh" on great shots
+  pocketCam: true, // close-up at the pocket, in slow motion, when a ball is about to drop
   aimSensitivity: 1, // multiplier for drag aiming
   fineAimSensitivity: 1,
   zoomSensitivity: 1,
@@ -40,7 +42,10 @@ export function loadSettings() {
     s.afterShotCamera = 'overview';
     s.turnHandover = false;
   }
-  s.rev = 2;
+  // Revision 3: music became real lounge jazz and is on by default; switch it
+  // on once for players who never touched the old (silent by default) pad.
+  if (stored && !(stored.rev >= 3) && !stored.musicVolume) s.musicVolume = 0.3;
+  s.rev = 3;
   if (!stored || !('frameCap' in stored)) {
     const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
     s.frameCap = coarse || window.Capacitor ? 60 : 0;

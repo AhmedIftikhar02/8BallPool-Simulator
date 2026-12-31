@@ -31,6 +31,7 @@ export class Sound {
     this.ctx = null;
     this.sfxVolume = 0.8;
     this.musicVolume = 0.0;
+    this.crowdVolume = 0.7;
     this.music = null;
     this.voices = 0;
   }
@@ -91,9 +92,22 @@ export class Sound {
       this.musicBus = ctx.createGain();
       this.musicBus.gain.value = this.musicVolume * 0.25;
       this.musicBus.connect(this.master);
+      // a little of the lounge's room on the music too
+      const musicSend = ctx.createGain();
+      musicSend.gain.value = 0.35;
+      this.musicBus.connect(musicSend).connect(this.reverb);
+
+      // Crowd reactions (applause, "ooh"): their own level, more room.
+      this.crowdBus = ctx.createGain();
+      this.crowdBus.gain.value = this.crowdVolume;
+      this.crowdBus.connect(this.master);
+      const crowdSend = ctx.createGain();
+      crowdSend.gain.value = 0.45;
+      this.crowdBus.connect(crowdSend).connect(this.reverb);
 
       this.buildSamples();
       this.startRolling();
+      this.prepareCrowd();
       if (this.musicVolume > 0) this.startMusic();
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
@@ -109,6 +123,12 @@ export class Sound {
     if (!this.ctx) return;
     this.musicBus.gain.setTargetAtTime(v * 0.25, this.ctx.currentTime, 0.3);
     if (v > 0 && !this.music) this.startMusic();
+    else if (v <= 0 && this.music) this.stopMusic();
+  }
+
+  setCrowdVolume(v) {
+    this.crowdVolume = v;
+    if (this.crowdBus) this.crowdBus.gain.setTargetAtTime(v, this.ctx.currentTime, 0.1);
   }
 
   // ------------------------------------------------------------ synthesis
@@ -512,34 +532,302 @@ export class Sound {
   }
 
   /** Quiet, slowly evolving lounge pad. */
+  // --------------------------------------------------------------- music
+  /**
+   * Quiet lounge jazz, generated live (no audio files): an electric piano
+   * (two-operator FM, the classic tine-piano recipe) comping a ii-V-I loop in
+   * F, a walking upright bass, and brushes on the snare. A small look-ahead
+   * scheduler queues notes a few hundred milliseconds ahead.
+   */
   startMusic() {
     const ctx = this.ctx;
-    const chords = [
-      [146.83, 220.0, 277.18, 329.63],
-      [130.81, 196.0, 246.94, 329.63],
-      [110.0, 164.81, 220.0, 261.63],
-      [123.47, 185.0, 233.08, 293.66],
+    if (this.music) return;
+    const bpm = 84;
+    const beat = 60 / bpm;
+    const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
+    // [bass root, piano voicing] per bar (MIDI numbers)
+    const bars = [
+      [43, [53, 57, 58, 62]], // Gm9
+      [36, [52, 57, 58, 62]], // C13
+      [41, [52, 55, 57, 60]], // Fmaj9
+      [38, [53, 57, 60, 64]], // Dm9
+      [46, [53, 57, 58, 62]], // Bbmaj7
+      [45, [55, 57, 60, 64]], // Am7
+      [43, [53, 58, 62, 65]], // Gm7
+      [36, [52, 55, 58, 61]], // C7b9
     ];
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 900;
-    lp.connect(this.musicBus);
-    const voices = chords[0].map(() => {
-      const o = ctx.createOscillator();
-      o.type = 'triangle';
-      const g = ctx.createGain();
-      g.gain.value = 0.06;
-      o.connect(g).connect(lp);
-      o.start();
-      return o;
-    });
-    let i = 0;
-    const next = () => {
-      const t = ctx.currentTime;
-      chords[i % chords.length].forEach((f, k) => voices[k].frequency.setTargetAtTime(f, t, 1.2));
-      i++;
+    if (!this.noiseBuf) {
+      const n = ctx.sampleRate;
+      this.noiseBuf = ctx.createBuffer(1, n, ctx.sampleRate);
+      const d = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const out = ctx.createGain();
+    out.gain.value = 0.9;
+    out.connect(this.musicBus);
+
+    const piano = (note, t, vel, len) => {
+      const f = midi(note);
+      const car = ctx.createOscillator();
+      const mod = ctx.createOscillator();
+      const modGain = ctx.createGain();
+      const amp = ctx.createGain();
+      car.frequency.value = f;
+      mod.frequency.value = f; // 1:1 ratio: warm, bell-free body
+      modGain.gain.setValueAtTime(f * 1.6 * vel, t);
+      modGain.gain.exponentialRampToValueAtTime(f * 0.15, t + 0.7);
+      mod.connect(modGain).connect(car.frequency);
+      amp.gain.setValueAtTime(0.0001, t);
+      amp.gain.exponentialRampToValueAtTime(0.09 * vel, t + 0.006);
+      amp.gain.exponentialRampToValueAtTime(0.032 * vel, t + 0.5);
+      amp.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      car.connect(amp).connect(out);
+      car.start(t);
+      mod.start(t);
+      car.stop(t + len + 0.05);
+      mod.stop(t + len + 0.05);
     };
-    next();
-    this.music = setInterval(next, 8000);
+    const bassLp = ctx.createBiquadFilter();
+    bassLp.type = 'lowpass';
+    bassLp.frequency.value = 520;
+    bassLp.connect(out);
+    const bass = (note, t) => {
+      const f = midi(note);
+      const o = ctx.createOscillator();
+      const o2 = ctx.createOscillator();
+      o.type = 'sine';
+      o2.type = 'triangle';
+      o.frequency.value = f;
+      o2.frequency.value = f * 2;
+      const g = ctx.createGain();
+      const g2 = ctx.createGain();
+      g2.gain.value = 0.25;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.11, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.035, t + 0.25);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + beat * 0.95);
+      o.connect(g);
+      o2.connect(g2).connect(g);
+      g.connect(bassLp);
+      o.start(t);
+      o2.start(t);
+      o.stop(t + beat);
+      o2.stop(t + beat);
+    };
+    const brush = (t, level, long) => {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = long ? 3800 : 6000;
+      bp.Q.value = 0.7;
+      const g = ctx.createGain();
+      const len = long ? 0.22 : 0.06;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(level, t + (long ? 0.05 : 0.004));
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      src.connect(bp).connect(g).connect(out);
+      src.start(t, Math.random() * 0.8);
+      src.stop(t + len + 0.02);
+    };
+    const tones = (root, voicing) => [root + 12, ...voicing.map((n) => n - 12)];
+    let bar = 0;
+    let next = ctx.currentTime + 0.15;
+    const schedule = () => {
+      while (next < ctx.currentTime + 0.4) {
+        const [root, voicing] = bars[bar % bars.length];
+        const [nextRoot] = bars[(bar + 1) % bars.length];
+        const t0 = next;
+        // walking bass: root, chord tone, chord tone, chromatic approach
+        const ct = tones(root, voicing).filter((n) => n >= root && n <= root + 14);
+        const walk = [root, ct[1 + ((Math.random() * (ct.length - 1)) | 0)] || root + 7, ct[1 + ((Math.random() * (ct.length - 1)) | 0)] || root + 4, nextRoot + (Math.random() < 0.5 ? 1 : -1)];
+        walk.forEach((n, k) => bass(Math.max(28, Math.min(52, n)), t0 + k * beat));
+        // piano comping: a held chord on 1 and a light push on the and of 2 or 3
+        const vel = 0.7 + Math.random() * 0.3;
+        voicing.forEach((n, k) => piano(n, t0 + k * 0.012, vel, beat * 3.2));
+        if (Math.random() < 0.6) {
+          const at = t0 + beat * (Math.random() < 0.5 ? 1.5 : 2.5);
+          voicing.forEach((n, k) => piano(n, at + k * 0.01, vel * 0.55, beat * 1.4));
+        }
+        // brushes: a sweep every beat, a tap on 2 and 4
+        for (let k = 0; k < 4; k++) {
+          brush(t0 + k * beat, 0.12, true);
+          if (k % 2 === 1) brush(t0 + k * beat, 0.17, false);
+        }
+        next += beat * 4;
+        bar++;
+      }
+    };
+    schedule();
+    this.music = setInterval(schedule, 120);
+  }
+
+  stopMusic() {
+    clearInterval(this.music);
+    this.music = null;
+  }
+
+  // ---------------------------------------------------------------- crowd
+  /**
+   * Applause rendered from scratch: a few dozen people clapping, each clap a
+   * short burst of noise through a resonance (the cupped hands), at random
+   * times under a swell-and-fade envelope, spread across the stereo field.
+   */
+  /** Scale a rendered buffer so its loudest sample sits at `peak`. */
+  normalize(buf, peak) {
+    let m = 0;
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const d = buf.getChannelData(c);
+      for (let i = 0; i < d.length; i++) m = Math.max(m, Math.abs(d[i]));
+    }
+    if (m > 0) {
+      const k = peak / m;
+      for (let c = 0; c < buf.numberOfChannels; c++) {
+        const d = buf.getChannelData(c);
+        for (let i = 0; i < d.length; i++) d[i] *= k;
+      }
+    }
+    return buf;
+  }
+
+  renderApplause(dur = 3.4) {
+    const sr = this.ctx.sampleRate;
+    const n = Math.ceil(dur * sr);
+    const buf = this.ctx.createBuffer(2, n, sr);
+    const L = buf.getChannelData(0);
+    const Rch = buf.getChannelData(1);
+    const env = (t) => Math.min(1, t / 0.35) * (t < 1.4 ? 1 : Math.exp(-(t - 1.4) / 0.7));
+    const claps = Math.round(dur * 110);
+    for (let c = 0; c < claps; c++) {
+      let t;
+      do t = Math.random() * dur;
+      while (Math.random() > env(t));
+      const start = Math.floor(t * sr);
+      const fc = 900 + Math.random() * 1900;
+      const q = 1.1 + Math.random() * 0.8;
+      const w = (2 * Math.PI * fc) / sr;
+      const alpha = Math.sin(w) / (2 * q);
+      const b0 = alpha;
+      const a0 = 1 + alpha;
+      const a1 = -2 * Math.cos(w);
+      const a2 = 1 - alpha;
+      const amp = (0.25 + Math.random() * 0.75) * 0.22;
+      const pan = Math.random() * 2 - 1;
+      const gl = amp * Math.sqrt((1 - pan) / 2);
+      const gr = amp * Math.sqrt((1 + pan) / 2);
+      const len = Math.floor(sr * 0.018);
+      let x1 = 0;
+      let x2 = 0;
+      let y1 = 0;
+      let y2 = 0;
+      for (let i = 0; i < len && start + i < n; i++) {
+        const x = (Math.random() * 2 - 1) * Math.exp(-i / (sr * 0.0032));
+        const y = (b0 * x - b0 * x2 - a1 * y1 - a2 * y2) / a0;
+        x2 = x1;
+        x1 = x;
+        y2 = y1;
+        y1 = y;
+        L[start + i] += y * gl;
+        Rch[start + i] += y * gr;
+      }
+    }
+    return this.normalize(buf, 0.55);
+  }
+
+  /**
+   * A crowd's "ooh": many voices singing the vowel at slightly different
+   * pitches, built additively: each harmonic of each voice is weighted by the
+   * vowel's formant resonances (F1 about 400 Hz, F2 about 800 Hz for "oo/oh"),
+   * which is what makes it sound like people rather than a synth. The pitch
+   * rises a little, then falls as the "ooh" fades.
+   */
+  renderOoh(dur = 1.7) {
+    const sr = this.ctx.sampleRate;
+    const n = Math.ceil(dur * sr);
+    const buf = this.ctx.createBuffer(2, n, sr);
+    const L = buf.getChannelData(0);
+    const Rch = buf.getChannelData(1);
+    const TBL = 4096;
+    const sine = new Float32Array(TBL);
+    for (let i = 0; i < TBL; i++) sine[i] = Math.sin((2 * Math.PI * i) / TBL);
+    const formants = [
+      [420, 90, 1],
+      [820, 110, 0.55],
+      [2600, 180, 0.08],
+    ];
+    const weight = (f) => {
+      let a = 0;
+      for (const [F, bw, A] of formants) a += A / (1 + ((f - F) / (bw / 2)) ** 2);
+      return a;
+    };
+    const voices = 14;
+    for (let v = 0; v < voices; v++) {
+      const high = Math.random() < 0.4;
+      const f0 = high ? 190 + Math.random() * 70 : 100 + Math.random() * 45;
+      const delay = Math.random() * 0.12;
+      const pan = Math.random() * 1.6 - 0.8;
+      const gl = Math.sqrt((1 - pan) / 2) / voices;
+      const gr = Math.sqrt((1 + pan) / 2) / voices;
+      const H = Math.min(18, Math.floor(3200 / f0));
+      const amps = new Float32Array(H + 1);
+      let phase = 0;
+      const vib = 4.5 + Math.random() * 1.5;
+      for (let i = Math.floor(delay * sr); i < n; i++) {
+        const t = i / sr - delay;
+        // pitch: up ~6 % in the first quarter second, then down ~14 %
+        const contour = t < 0.25 ? 1 + 0.06 * (t / 0.25) : 1.06 - 0.2 * Math.min(1, (t - 0.25) / (dur - 0.3));
+        const f = f0 * contour * (1 + 0.006 * Math.sin(2 * Math.PI * vib * t));
+        if ((i & 127) === 0) for (let k = 1; k <= H; k++) amps[k] = (weight(k * f) / Math.pow(k, 0.35)) * 0.5;
+        phase += f / sr;
+        if (phase > 1) phase -= 1;
+        let y = 0;
+        for (let k = 1; k <= H; k++) y += amps[k] * sine[((phase * k * TBL) | 0) & (TBL - 1)];
+        const env = Math.min(1, t / 0.14) * Math.exp(-Math.max(0, t - 0.4) / 0.45);
+        y *= env;
+        L[i] += y * gl;
+        Rch[i] += y * gr;
+      }
+    }
+    // breath: a whisper of filtered noise under the voices
+    let lp = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / sr;
+      lp += 0.08 * (Math.random() * 2 - 1 - lp);
+      const b = lp * 0.05 * Math.min(1, t / 0.14) * Math.exp(-Math.max(0, t - 0.4) / 0.45);
+      L[i] += b;
+      Rch[i] += b;
+    }
+    return this.normalize(buf, 0.5);
+  }
+
+  /** Render the crowd sounds once, when the browser is idle. */
+  prepareCrowd() {
+    if (!this.ctx || this.crowdSamples || this._crowdPending) return;
+    this._crowdPending = true;
+    const go = () => {
+      this.crowdSamples = { applause: [this.renderApplause(), this.renderApplause()], ooh: [this.renderOoh(), this.renderOoh()] };
+      this._crowdPending = false;
+    };
+    if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 2000 });
+    else setTimeout(go, 400);
+  }
+
+  /** kind: 'applause' | 'ooh'. level: 0..1. */
+  crowd(kind, level = 1) {
+    if (!this.ctx || this.crowdVolume <= 0) return;
+    if (!this.crowdSamples) return this.prepareCrowd();
+    const list = this.crowdSamples[kind];
+    if (!list) return;
+    const now = this.ctx.currentTime;
+    if (this._lastCrowd && now - this._lastCrowd < 0.6) return; // one reaction at a time
+    this._lastCrowd = now;
+    const src = this.ctx.createBufferSource();
+    src.buffer = list[(Math.random() * list.length) | 0];
+    src.playbackRate.value = 0.96 + Math.random() * 0.08;
+    const g = this.ctx.createGain();
+    g.gain.value = level;
+    src.connect(g).connect(this.crowdBus);
+    src.start(now + 0.03);
+    src.onended = () => src.disconnect();
   }
 }

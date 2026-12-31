@@ -1042,6 +1042,7 @@ export class Hud {
     } else if (tab === 'audio') {
       range('Sound effects', s.sfxVolume, 0, 1, 0.05, pct, (v) => set({ sfxVolume: v }), 'set-sfx');
       range('Music', s.musicVolume, 0, 1, 0.05, pct, (v) => set({ musicVolume: v }), 'set-music');
+      range('Crowd (applause, reactions)', s.crowdVolume, 0, 1, 0.05, pct, (v) => set({ crowdVolume: v }), 'set-crowd');
       seg('Vibration (phones)', 'vibration', [
         [true, 'On'],
         [false, 'Off'],
@@ -1056,6 +1057,10 @@ export class Hud {
       range('Aim sensitivity (drag on table)', s.aimSensitivity, 0.25, 2.5, 0.05, mult, (v) => set({ aimSensitivity: v }), 'set-aim');
       range('Fine aim sensitivity', s.fineAimSensitivity, 0.25, 3, 0.05, mult, (v) => set({ fineAimSensitivity: v }), 'set-fine');
       range('Camera zoom sensitivity', s.zoomSensitivity, 0.25, 2.5, 0.05, mult, (v) => set({ zoomSensitivity: v }), 'set-zoom');
+      seg('Pocket cam (slow-motion close-up when a ball is about to drop)', 'pocketCam', [
+        [true, 'On'],
+        [false, 'Off'],
+      ]);
       seg('Switch to table view after the shot', 'afterShotCamera', [
         ['stay', 'Off'],
         ['overview', 'On'],

@@ -240,6 +240,7 @@ export class GameController {
   }
 
   rerack() {
+    if (this.pocketCam) this.endPocketCam();
     if (this.replay) {
       this.replay = null;
       this.rig.exitOrbit();
@@ -376,6 +377,8 @@ export class GameController {
     if (!this.canShoot(byAi) || power < 0.01) return;
     if (!byAi) this.exitOrbit(); // watch your own shot from the cue
     this._celebrate = !byAi && !(this.rules && this.rules.isBreak);
+    // your own shots only (the AI's and the friend's would slow their turns), never on the break
+    this._pocketCamUsed = byAi || !!(this.rules && this.rules.isBreak);
     this._potsThisShot = 0;
     this.replayShot = null; // set again at the strike: never replay an older shot
     this.updateElevation();
@@ -601,6 +604,7 @@ export class GameController {
       }
       if (n === MAX_STEPS_PER_FRAME) this.acc = 0; // drop time rather than spiral
       this.drainEvents(dt);
+      this.updatePocketCam(dt);
       if (this.phase === 'rolling' && !w.isMoving()) this.onSettled();
     }
     this.updateRollingSound();
@@ -747,6 +751,7 @@ export class GameController {
   }
 
   onSettled() {
+    if (this.pocketCam) this.endPocketCam();
     if (this.replayShot && !this.replayShot.post) this.replayShot.post = this.world.snapshot();
     this.resetShotControls();
     this.phase = 'aim';
@@ -787,6 +792,7 @@ export class GameController {
     const rec = shotRecordFromEvents(this.shotLog);
     const wasBreak = r.isBreak;
     const out = r.judge(rec, this.onTableBefore || this.objectBallsOnTable());
+    if (wasBreak && rec.pocketed.filter((p) => p.id !== 0).length >= 2) this.sound.crowd('ooh', 0.7);
     if (this.isLocalPlayer(out.shooter)) {
       const pots = rec.pocketed.filter((p) => p.id !== 0).length;
       recordShot({ pots, foul: out.foul, isBreak: wasBreak });
@@ -940,6 +946,9 @@ export class GameController {
     const r = this.rules;
     const reason = out.reasons[0];
     const winnerName = r.players[out.winner].name;
+    // the room applauds a win by the person holding the device (and any winner in a 2-player game)
+    const localWin = this.ai || this.net ? this.isLocalPlayer(out.winner) : true;
+    if (localWin) this.sound.crowd('applause', this.career && !this.career.over ? 0.55 : 1);
     if (!this.ui) {
       this.hud.showGameOver(winnerName, reason, () => this.rematch());
       return;
@@ -996,6 +1005,7 @@ export class GameController {
     }
     this.daily.practice = true;
     this.showDailyBar();
+    if (out.stars === 3) this.sound.crowd('applause', 0.7);
     if (this.ui) this.ui.showDailyResult(out, this.daily.name);
   }
 
@@ -1032,7 +1042,71 @@ export class GameController {
     if (!label) return;
     // no XP chip here: the shot may still turn out a foul; XP is counted in the match summary
     this.ui.celebrate(label, this.pocketScreen(e.pocket));
+    this.sound.crowd('ooh', 0.8);
     this.slowmo = 0.8;
+  }
+
+  // ------------------------------------------------------------ pocket cam
+  /**
+   * When a ball is heading straight into a pocket and close to it, cut to a
+   * low camera behind that pocket looking back at the ball, in slow motion,
+   * and cut back a moment after it drops (or misses). Once per shot.
+   */
+  updatePocketCam(dt) {
+    const pc = this.pocketCam;
+    const R = this.R;
+    if (pc) {
+      pc.t += dt;
+      const b = this.world.ball(pc.id);
+      const live = b && b.onTable;
+      if (live) {
+        pc.look.set(b.x, R, -b.y).lerp(pc.pocket, 0.25);
+        this.rig.cine.look.copy(pc.look);
+        if (pc.potAt === undefined) this.slowmo = 0.15; // keep slow motion until it drops
+      } else if (pc.potAt === undefined) pc.potAt = pc.t;
+      const stopped = live && Math.hypot(b.vx, b.vy) < 0.03;
+      if ((pc.potAt !== undefined && pc.t - pc.potAt > 0.6) || pc.t > 2.4 || stopped) this.endPocketCam();
+      return;
+    }
+    if (this._pocketCamUsed || this.settings.pocketCam === false || this.rig.orbit || this.phase !== 'rolling') return;
+    const pockets = this.geom.pockets;
+    for (const b of this.world.balls) {
+      if (b.id === 0 || !b.onTable) continue;
+      const sp = Math.hypot(b.vx, b.vy);
+      if (sp < 0.25) continue;
+      for (let i = 0; i < pockets.length; i++) {
+        const P = pockets[i];
+        const dx = P.x - b.x;
+        const dy = P.y - b.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 0.45 || d < 0.07) continue;
+        if (dx * b.vx + dy * b.vy <= 0) continue; // moving away
+        const offLine = Math.abs(dx * b.vy - dy * b.vx) / sp; // pocket centre's distance from the ball's path
+        if (offLine > 0.035 || d / sp > 1.1) continue;
+        this.startPocketCam(b.id, i);
+        return;
+      }
+    }
+  }
+
+  startPocketCam(id, i) {
+    const P = this.geom.pockets[i];
+    const n = Math.hypot(P.x, P.y) || 1;
+    // behind the pocket, outside the rail, low: the ball rolls toward the lens
+    const ex = P.x + (P.x / n) * 0.3;
+    const ey = P.y + (P.y / n) * 0.3;
+    const b = this.world.ball(id);
+    const pocket = new Vector3(P.x, 0, -P.y);
+    const look = new Vector3(b.x, this.R, -b.y);
+    this.pocketCam = { id, t: 0, pocket, look };
+    this.rig.cine = { eye: new Vector3(ex, 0.17, -ey), look: look.clone() };
+    this._pocketCamUsed = true;
+    this.slowmo = 0.15;
+  }
+
+  endPocketCam() {
+    this.pocketCam = null;
+    this.rig.cine = null;
   }
 
   /** Whether seat `idx` is the person holding this device (vs the AI, or online). */
@@ -1367,6 +1441,7 @@ export class GameController {
   }
 
   applyNetState(m) {
+    if (this.pocketCam) this.endPocketCam();
     const n = this.net;
     n.seq = m.seq;
     n.pendingResult = null;
@@ -1397,6 +1472,7 @@ export class GameController {
   }
 
   applyRemoteResult(m) {
+    if (this.pocketCam) this.endPocketCam();
     const n = this.net;
     clearTimeout(n.resultTimer);
     n.pendingResult = null;

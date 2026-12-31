@@ -37,6 +37,7 @@ function start(saved = {}) {
   const sound = new Sound();
   sound.setSfxVolume(settings.sfxVolume);
   sound.musicVolume = settings.musicVolume;
+  sound.crowdVolume = settings.crowdVolume;
   const haptics = new Haptics(settings);
 
   let game = null;
@@ -44,7 +45,7 @@ function start(saved = {}) {
     canShoot: () => game.canShoot(),
     canEditSpin: () => game.phase === 'aim' && !game.inputLocked,
     onPowerStart: () => game.powerStart(),
-    onPowerChange: () => {},
+    onPowerChange: (p, cancel) => !cancel && haptics.powerTick(p),
     onPowerRelease: (cancel) => game.powerRelease(cancel),
     onTipChange: () => {},
     onElevationChange: (deg) => (game.userElevation = deg),
@@ -102,6 +103,7 @@ function start(saved = {}) {
       game.daily = null;
       hud.setWaiting(false);
       hud.closeMore();
+      if (game.pocketCam) game.endPocketCam();
       hud.hideMatchOverlays();
       game.blocked = false;
       game.leaveOnline();
@@ -394,6 +396,7 @@ function start(saved = {}) {
       } else view.setQuality(settings.quality);
     }
     if ('sfxVolume' in patch) sound.setSfxVolume(settings.sfxVolume);
+    if ('crowdVolume' in patch) sound.setCrowdVolume(settings.crowdVolume);
     if ('musicVolume' in patch) {
       sound.unlock();
       sound.setMusicVolume(settings.musicVolume);

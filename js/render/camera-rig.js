@@ -33,6 +33,8 @@ export class CameraRig {
     // `mode`, so the game can keep switching aim/overview underneath and the
     // player returns to that view when they leave the orbit.
     this.orbit = null; // {yaw, pitch, dist, target: Vector3, spin}
+    // Short cinematic shot set by the game (the pocket cam): {eye, look} Vector3s.
+    this.cine = null;
   }
 
   /** Start orbiting from wherever the camera is now. `spin` (rad/s) turns it on its own (replays). */
@@ -91,7 +93,10 @@ export class CameraRig {
    */
   update(dt, cue, heading, aspect) {
     const k = 1 - Math.exp(-dt * this.followRate);
-    if (this.orbit) {
+    if (this.cine && !this.orbit) {
+      this._eye.copy(this.cine.eye);
+      this._look.copy(this.cine.look);
+    } else if (this.orbit) {
       const o = this.orbit;
       o.yaw += o.spin * dt;
       const c = Math.cos(o.pitch);
@@ -119,8 +124,10 @@ export class CameraRig {
       this.look.copy(this._look);
       this.initialized = true;
     } else {
-      this.eye.lerp(this._eye, k);
-      this.look.lerp(this._look, k);
+      // the pocket cam cuts in fast, then tracks the ball
+      const kk = this.cine ? 1 - Math.exp(-dt * 16) : k;
+      this.eye.lerp(this._eye, kk);
+      this.look.lerp(this._look, kk);
     }
     this.camera.position.copy(this.eye);
     this.camera.lookAt(this.look);
