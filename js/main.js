@@ -261,6 +261,7 @@ function start(saved = {}) {
     if (game.inputLocked) return false; // the computer or the friend is at the table
     if (!document.getElementById('pause').hidden || !document.getElementById('drills').hidden || !document.getElementById('guide').hidden || game.blocked) return false;
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
+      if (game.phase !== 'aim') return true; // the shot is already on its way
       const step = e.shiftKey ? 0.02 : 0.2;
       game.heading += (k === 'ArrowLeft' ? 1 : -1) * step * (Math.PI / 180);
       return true;

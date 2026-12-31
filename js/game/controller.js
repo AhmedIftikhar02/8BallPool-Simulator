@@ -346,7 +346,10 @@ export class GameController {
     const pull = CUE_GAP + power * MAX_PULL;
     // forward stroke: accelerate from rest to cueSpeed over the pull distance
     const duration = Math.min(0.6, Math.max(0.06, (2 * pull) / Math.max(cueSpeed, 0.3)));
-    this.stroke = { t: 0, duration, pull, cueSpeed, follow: 0, power };
+    // Freeze the cue settings at the moment of the shot: the stroke animation
+    // runs up to 0.6 s, and the strike must use what was aimed (and what was
+    // sent to the friend online), not keys pressed during the follow-through.
+    this.stroke = { t: 0, duration, pull, cueSpeed, follow: 0, power, elevation: this.elevation };
     this.strokePower = power;
     if (this.net && !byAi) {
       this.netRemoteShot = false;
@@ -357,13 +360,15 @@ export class GameController {
   }
 
   strike() {
+    const p = this.preShot;
     const shot = {
-      heading: this.heading,
-      elevation: this.elevation,
-      tipX: this.hud.tipX,
-      tipY: this.hud.tipY,
+      heading: p.heading,
+      elevation: this.stroke.elevation,
+      tipX: p.tipX,
+      tipY: p.tipY,
       cueSpeed: this.stroke.cueSpeed,
     };
+    this.heading = p.heading;
     const s = computeStrike(shot, this.world.params);
     this.world.applyStrike(0, s);
     this.lastShot = { ...shot, launch: Math.hypot(s.vx, s.vy) };
