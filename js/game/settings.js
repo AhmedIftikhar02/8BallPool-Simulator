@@ -6,6 +6,9 @@ export const DEFAULT_SETTINGS = {
   quality: 'high',
   autoQuality: true, // lower resolution, then shadows, if the frame rate drops
   sfxVolume: 0.8,
+  sfxOn: true, // each sound group can be switched off without losing its level
+  musicOn: true,
+  crowdOn: true,
   musicVolume: 0.3, // lounge jazz, generated live
   crowdVolume: 0.7, // applause and "ooh" on great shots
   pocketCam: true, // close-up at the pocket, in slow motion, when a ball is about to drop

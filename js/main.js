@@ -35,9 +35,11 @@ function start(saved = {}) {
   const stage = document.getElementById('stage');
   const view = new SceneView(stage, settings.quality);
   const sound = new Sound();
-  sound.setSfxVolume(settings.sfxVolume);
-  sound.musicVolume = settings.musicVolume;
-  sound.crowdVolume = settings.crowdVolume;
+  // an On/Off switch per sound group; the slider keeps its level while off
+  const vol = (on, v) => (settings[on] === false ? 0 : v);
+  sound.setSfxVolume(vol('sfxOn', settings.sfxVolume));
+  sound.musicVolume = vol('musicOn', settings.musicVolume);
+  sound.crowdVolume = vol('crowdOn', settings.crowdVolume);
   const haptics = new Haptics(settings);
 
   let game = null;
@@ -395,11 +397,11 @@ function start(saved = {}) {
         setTimeout(() => location.reload(), 500);
       } else view.setQuality(settings.quality);
     }
-    if ('sfxVolume' in patch) sound.setSfxVolume(settings.sfxVolume);
-    if ('crowdVolume' in patch) sound.setCrowdVolume(settings.crowdVolume);
-    if ('musicVolume' in patch) {
+    if ('sfxVolume' in patch || 'sfxOn' in patch) sound.setSfxVolume(vol('sfxOn', settings.sfxVolume));
+    if ('crowdVolume' in patch || 'crowdOn' in patch) sound.setCrowdVolume(vol('crowdOn', settings.crowdVolume));
+    if ('musicVolume' in patch || 'musicOn' in patch) {
       sound.unlock();
-      sound.setMusicVolume(settings.musicVolume);
+      sound.setMusicVolume(vol('musicOn', settings.musicVolume));
     }
     if ('physics' in patch) {
       game.applyPhysicsSettings();

@@ -1040,9 +1040,16 @@ export class Hud {
         [false, 'Off'],
       ]);
     } else if (tab === 'audio') {
-      range('Sound effects', s.sfxVolume, 0, 1, 0.05, pct, (v) => set({ sfxVolume: v }), 'set-sfx');
-      range('Music', s.musicVolume, 0, 1, 0.05, pct, (v) => set({ musicVolume: v }), 'set-music');
-      range('Crowd (applause, reactions)', s.crowdVolume, 0, 1, 0.05, pct, (v) => set({ crowdVolume: v }), 'set-crowd');
+      const onOff = [
+        [true, 'On'],
+        [false, 'Off'],
+      ];
+      seg('Sound effects (balls, cue, cushions)', 'sfxOn', onOff);
+      if (s.sfxOn !== false) range('Sound effects level', s.sfxVolume, 0, 1, 0.05, pct, (v) => set({ sfxVolume: v }), 'set-sfx');
+      seg('Music (lounge jazz)', 'musicOn', onOff);
+      if (s.musicOn !== false) range('Music level', s.musicVolume, 0, 1, 0.05, pct, (v) => set({ musicVolume: v }), 'set-music');
+      seg('Crowd (applause, reactions)', 'crowdOn', onOff);
+      if (s.crowdOn !== false) range('Crowd level', s.crowdVolume, 0, 1, 0.05, pct, (v) => set({ crowdVolume: v }), 'set-crowd');
       seg('Vibration (phones)', 'vibration', [
         [true, 'On'],
         [false, 'Off'],
