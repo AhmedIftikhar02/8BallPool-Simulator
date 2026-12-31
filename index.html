@@ -230,7 +230,14 @@
   .db-var { color: var(--gold); }
   .db-stats { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .drillbar .icon-btn { width: 36px; height: 36px; border-radius: 10px; }
-  @media (max-width: 900px) { .drillbar { max-width: calc(100vw - 2 * var(--edge) - 300px); } .db-stats { display: none; } }
+  /* Narrow screens (phones in landscape): the practice toolbar on the right is
+     wider than the left group, so a centred bar ran under it and hid the
+     drill's close button. Give the drill bar its own row below the top row,
+     and move the toast down so it does not cover the bar. */
+  @media (max-width: 900px) {
+    .drillbar { top: calc(var(--sat) + var(--edge) + 50px); max-width: calc(100vw - 2 * var(--edge) - 160px); }
+    body:has(#drillbar:not([hidden])) .toast { top: calc(var(--sat) + var(--edge) + 108px); }
+  }
 
   .drills-card { width: min(560px, 100%); }
   .drill-row { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
