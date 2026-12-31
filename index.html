@@ -682,7 +682,22 @@
       a.rel = 'apple-touch-icon';
       a.href = 'icons/icon-180.png';
       document.head.appendChild(a);
-      if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+      if ('serviceWorker' in navigator) {
+        // A new version deployed while the game is open: offer a reload
+        // (only when a worker already controlled the page, not on first install).
+        var hadController = !!navigator.serviceWorker.controller;
+        navigator.serviceWorker.addEventListener('controllerchange', function () {
+          if (!hadController || document.getElementById('update-ready')) return;
+          var b = document.createElement('button');
+          b.id = 'update-ready';
+          b.className = 'update-ready glass';
+          b.type = 'button';
+          b.textContent = 'Update ready · Reload';
+          b.addEventListener('click', function () { location.reload(); });
+          document.body.appendChild(b);
+        });
+        navigator.serviceWorker.register('sw.js').catch(function () {});
+      }
     }
   })();
 </script>
