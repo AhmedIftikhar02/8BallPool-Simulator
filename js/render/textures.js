@@ -6,15 +6,18 @@ import { ANISO } from './device.js';
  */
 
 export const BALL_COLORS = {
-  // Rich, clean tournament-set colours (they read darker under the lamp and
-  // the clear coat, so the albedo is kept saturated).
-  1: '#ffc20e',
-  2: '#0c3fd0',
-  3: '#e31c1c',
-  4: '#46198a',
-  5: '#ff6b0a',
-  6: '#05693a',
-  7: '#8e1b12',
+  // Tournament-set colours, chosen so every pair stays easy to tell apart on
+  // a phone under the lamp: a clean yellow (not orange), a true crimson red
+  // (not orange), a pure orange, and a burgundy 7 with a blue lean so it is
+  // never mistaken for the red 3. Green and purple are kept light enough not
+  // to read as black.
+  1: '#ffcc00',
+  2: '#1747c9',
+  3: '#d0141f',
+  4: '#5a2d91',
+  5: '#ff6400',
+  6: '#0b7a43',
+  7: '#7d1f2b',
   8: '#0d0d0d',
 };
 

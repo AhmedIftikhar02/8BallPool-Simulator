@@ -5,7 +5,9 @@ import { fitRollingResistance, fitCushionRestitution } from '../game/calibration
 
 const $ = (id) => document.getElementById(id);
 
-const BALL_DOT = { 1: '#f2b705', 2: '#1d3f9e', 3: '#c8201e', 4: '#4b2477', 5: '#ec6a12', 6: '#0f6b3a', 7: '#6e1414' };
+// same colours as the balls on the table (render/textures.js BALL_COLORS)
+const BALL_DOT = { 1: '#ffcc00', 2: '#1747c9', 3: '#d0141f', 4: '#5a2d91', 5: '#ff6400', 6: '#0b7a43', 7: '#7d1f2b' };
+const IVORY = '#f3efe4';
 
 /**
  * DOM HUD: power pull, cue-tip (spin) control, fine aim wheel, menus and
@@ -528,15 +530,15 @@ export class Hud {
           ['Fine aim', 'Drag the ridged wheel at the bottom.'],
           ['Shoot', 'Pull the power bar down to draw the cue back, release to strike. Slide sideways off the bar to cancel.'],
           ['Spin', 'Tap the cue ball at the bottom corner to set the tip position and cue elevation.'],
-          ['Camera', 'Pinch to zoom. The screen button at the top switches to the table view.'],
-          ['Practice', 'Target button: drills and saved setups. Hand: arrange balls. Arrow: repeat the last shot.'],
+          ['Camera', 'Pinch to zoom. The View button (top right) switches aim, table and 360° view; in 360°, drag to look around, double-tap to go back.'],
+          ['More', 'The ⋯ button (top right): replay the last shot, 360° view, spin, settings, and in practice drills, re-rack, move or arrange balls and repeat the shot.'],
         ]
       : [
           ['Aim', 'Drag on the table, or <kbd>←</kbd> <kbd>→</kbd> (hold <kbd>Shift</kbd> for fine steps). Double-click a spot to aim at it.'],
           ['Fine aim', 'Drag the ridged wheel at the bottom.'],
           ['Shoot', 'Drag the power bar down and release, or set power with <kbd>W</kbd> <kbd>S</kbd> and press <kbd>Space</kbd>.'],
           ['Spin', 'Click the cue ball at the bottom left to set the tip position and cue elevation.'],
-          ['Camera', 'Scroll or <kbd>↑</kbd> <kbd>↓</kbd> to zoom. <kbd>C</kbd> switches to the table view.'],
+          ['Camera', 'Scroll or <kbd>↑</kbd> <kbd>↓</kbd> to zoom. <kbd>C</kbd> table view · <kbd>O</kbd> 360° view (or right-drag) · <kbd>P</kbd> replay the last shot.'],
           ['Practice', '<kbd>R</kbd> reset · <kbd>U</kbd> repeat shot · <kbd>B</kbd> move cue ball · <kbd>E</kbd> arrange balls · <kbd>N</kbd> next drill · <kbd>?</kbd> this guide'],
         ];
     const dl = $('guide-list');
@@ -808,7 +810,7 @@ export class Hud {
         const dot = document.createElement('span');
         const color = BALL_DOT[id > 8 ? id - 8 : id];
         dot.className = `pb${id > 8 ? ' stripe' : ''}${onTable.has(id) ? '' : ' gone'}`;
-        dot.style.background = color;
+        dot.style.background = id > 8 ? IVORY : color; // stripes: white ball, coloured band
         dot.style.setProperty('--c', color);
         dot.title = `Ball ${id}${onTable.has(id) ? '' : ' (pocketed)'}`;
         wrap.append(dot);
@@ -839,7 +841,7 @@ export class Hud {
         const dot = document.createElement('span');
         const color = BALL_DOT[id > 8 ? id - 8 : id];
         dot.className = `pb${id > 8 ? ' stripe' : ''}${onTable.has(id) ? '' : ' gone'}${id === low ? ' next' : ''}`;
-        dot.style.background = color;
+        dot.style.background = id > 8 ? IVORY : color; // stripes: white ball, coloured band
         dot.style.setProperty('--c', color);
         dot.title = `Ball ${id}${onTable.has(id) ? '' : ' (pocketed)'}`;
         wrap.append(dot);
