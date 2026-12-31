@@ -874,8 +874,8 @@ export class GameController {
       const sub = r.ballInHand === 'anywhere' ? 'Ball in hand anywhere' : r.ballInHand === 'kitchen' ? 'Ball in hand behind the head string' : target ? target.charAt(0).toUpperCase() + target.slice(1) : player.group ? `You are on ${r.needsCall(onTable) ? 'the 8-ball' : player.group}` : 'Table is open';
       this.hud.showHandover(player.name, reason, sub, () => (this.blocked = false));
     } else {
-      const res = this.turnSummary(out, onTable);
-      this.hud.showResult(res.kind, res.title, res.detail);
+      const who = this.net && !this.remoteTurn ? 'You' : player.name;
+      this.hud.toast(out.foul ? `Foul — ${out.reasons[0]}` : out.continueTurn && !out.first ? `${who} ${who === 'You' ? 'continue' : 'continues'}` : this.net && !this.remoteTurn ? 'Your turn' : `${player.name} to shoot`);
     }
     if (this.net && this.remoteTurn) this.hud.setHint(`${player.name} is aiming…`);
     if (this.aiTurn) this.startAiTurn();
@@ -886,30 +886,6 @@ export class GameController {
     if (this.ai) return idx !== this.ai.player;
     if (this.net) return idx === this.net.seat;
     return false;
-  }
-
-  /** Banner text for the start of a turn: what the last shot did, who plays now. */
-  turnSummary(out, onTable) {
-    const r = this.rules;
-    const player = r.player;
-    const you = this.net ? !this.remoteTurn : this.ai ? !this.aiTurn : false;
-    const who = you ? 'You' : player.name;
-    const reasons = out.reasons.filter(Boolean);
-    const hand = r.ballInHand === 'anywhere' ? 'ball in hand' : r.ballInHand === 'kitchen' ? 'ball in hand behind the head string' : '';
-    const target = r.targetText ? r.targetText(onTable) : '';
-    if (out.first) {
-      return { kind: 'info', title: 'Break', detail: `${you ? 'You break' : `${player.name} breaks`} · ball in hand behind the head string` };
-    }
-    if (out.foul) {
-      return { kind: 'foul', title: 'Foul', detail: `${reasons.join(' · ')} · ${who}: ${hand || (you ? 'your turn' : 'to shoot')}` };
-    }
-    if (out.continueTurn) {
-      const title = out.assigned ? `${out.assigned.charAt(0).toUpperCase()}${out.assigned.slice(1)}!` : 'Nice shot';
-      const go = you ? 'you continue' : `${player.name} continues`;
-      return { kind: 'good', title, detail: `${reasons.join(' · ')} · ${go}${target ? ` · ${target}` : ''}` };
-    }
-    const next = you ? 'your turn' : `${player.name} to shoot`;
-    return { kind: 'info', title: 'Turn over', detail: `${reasons[0] || 'No ball pocketed'} · ${next}${hand ? `, ${hand}` : ''}${target ? ` · ${target}` : ''}` };
   }
 
   // ------------------------------------------------------- computer player

@@ -438,26 +438,7 @@ export class Hud {
     $('hint').textContent = t || '';
   }
 
-  /** Shot result banner. kind: 'good' | 'foul' | 'info'. */
-  showResult(kind, title, detail = '', ms = 2600) {
-    const el = $('result');
-    el.className = `result glass ${kind}`;
-    $('rs-title').textContent = title;
-    $('rs-detail').textContent = detail;
-    $('toast').classList.remove('show'); // one message at a time, same spot
-    void el.offsetWidth; // restart the fade when banners follow each other
-    el.classList.add('show');
-    clearTimeout(this._resultT);
-    this._resultT = setTimeout(() => el.classList.remove('show'), ms);
-  }
-
-  hideResult() {
-    clearTimeout(this._resultT);
-    $('result').classList.remove('show');
-  }
-
   toast(text, ms = 1800) {
-    if ($('result').classList.contains('show')) this.hideResult();
     const el = $('toast');
     el.textContent = text;
     el.classList.add('show');

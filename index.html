@@ -119,19 +119,6 @@
     padding: 9px 16px; border-radius: 10px; font: 600 14px/1.2 var(--display); letter-spacing: .1em; text-transform: uppercase;
     transition: opacity .25s, transform .25s; pointer-events: none; white-space: nowrap;
   }
-  /* Shot result banner: what the last shot did and who plays next */
-  .result { position: absolute; left: 50%; top: calc(var(--sat) + var(--edge) + 64px); transform: translate(-50%, -8px); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s;
-    min-width: 220px; max-width: min(520px, calc(100vw - 2 * var(--edge) - 160px)); padding: 10px 18px 11px; border-radius: 12px; text-align: center; border-top: 3px solid var(--muted); }
-  .result.show { opacity: 1; transform: translate(-50%, 0); }
-  .result.good { border-top-color: #6fcf8f; }
-  .result.foul { border-top-color: #ff7a66; }
-  .result.info { border-top-color: var(--gold); }
-  .rs-title { font: 700 18px/1.1 var(--display); letter-spacing: .12em; text-transform: uppercase; }
-  .result.good .rs-title { color: #8fe0a8; }
-  .result.foul .rs-title { color: #ff9b8a; }
-  .result.info .rs-title { color: var(--gold); }
-  .rs-detail { margin-top: 4px; font-size: 13px; color: var(--muted); line-height: 1.35; }
-  .rs-detail:empty { display: none; }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
   /* Hint: on a dark pill so it stays readable over the cue stick, kept clear
      of the spin widget (bottom left) and the power bar (right); long hints
@@ -478,7 +465,6 @@
 
     <div class="hint" id="hint"></div>
     <div class="toast glass" id="toast"></div>
-    <div class="result glass" id="result" role="status" aria-live="polite"><div class="rs-title" id="rs-title"></div><div class="rs-detail" id="rs-detail"></div></div>
     <div class="fps" id="fps" hidden></div>
   </div>
 
