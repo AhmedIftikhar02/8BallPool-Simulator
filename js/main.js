@@ -18,6 +18,8 @@ import { lockLandscape, landscapeHeld } from './ui/orientation.js';
 import { Haptics } from './ui/haptics.js';
 import { OnlineUI } from './ui/online-ui.js';
 import { getStats, resetStats } from './game/stats-store.js';
+import { equippedLook } from './game/progress.js';
+import { ProgressUI } from './ui/progress-ui.js';
 
 function start(saved = {}) {
   document.body.classList.toggle('mobile', IS_MOBILE);
@@ -66,6 +68,7 @@ function start(saved = {}) {
     onToggleOrbit: () => game.toggleOrbit(),
     onReplay: () => game.toggleReplay(),
     onStartPractice: () => {
+      game.career = null;
       sound.unlock();
       hud.showMenu(false);
       hud.showHud(true);
@@ -74,6 +77,7 @@ function start(saved = {}) {
       hud.maybeShowGuide();
     },
     onStartMatch: (names, gameType = 'eight') => {
+      game.career = null;
       sound.unlock();
       hud.showMenu(false);
       hud.showHud(true);
@@ -82,6 +86,7 @@ function start(saved = {}) {
       hud.maybeShowGuide();
     },
     onStartAiMatch: (name, level, gameType = 'eight') => {
+      game.career = null;
       sound.unlock();
       hud.showMenu(false);
       hud.showHud(true);
@@ -93,6 +98,8 @@ function start(saved = {}) {
       pause(false);
       game.endReplay();
       game.exitOrbit();
+      game.career = null;
+      game.daily = null;
       hud.setWaiting(false);
       hud.closeMore();
       hud.hideMatchOverlays();
@@ -127,7 +134,8 @@ function start(saved = {}) {
     onSettingsClosed: () => {},
   });
   const balls = new BallsView(view.scene, BALL.radius, settings.quality);
-  const cue = new CueView(view.scene);
+  const look = equippedLook(); // Locker: cloth, cue and table wood (applied at load)
+  const cue = new CueView(view.scene, look.cue);
   const aimLine = new AimLine(view.scene);
   const rig = new CameraRig(view.camera);
   // phones: stand a little further back so the whole table is in view
@@ -140,7 +148,7 @@ function start(saved = {}) {
   const particles = new Particles(view.scene, { motes: (QUALITY[settings.quality] || QUALITY.high).motes });
   game.particles = particles;
   view.onResize = (heightPx) => particles.setViewport(heightPx, view.camera);
-  view.scene.add(buildTableMesh(game.geom, settings.quality));
+  view.scene.add(buildTableMesh(game.geom, settings.quality, look));
   // ~100 static table/room meshes → one per material (same picture, far fewer draw calls).
   const merged = mergeStaticMeshes(view.scene, ['ball-', 'contact-', 'cue', 'aim-line', 'cloth-bed', 'floor']);
   console.info(`Static meshes merged: ${merged.before} → ${merged.after}`);
@@ -247,6 +255,38 @@ function start(saved = {}) {
     onKey: (e) => handleKey(e),
   });
 
+  // Career, daily challenge, achievements, locker, match summary, celebrations
+  const enterTable = () => {
+    sound.unlock();
+    hud.showMenu(false);
+    hud.showHud(true);
+    rig.setMode(game.overview ? 'overview' : 'aim');
+  };
+  const progressUI = new ProgressUI({
+    playerName: () => settings.playerName || 'You',
+    startDaily: (practice) => {
+      enterTable();
+      game.career = null;
+      game.startDaily(practice);
+      hud.maybeShowGuide();
+    },
+    startCareer: (id) => {
+      enterTable();
+      game.startCareer(id);
+      hud.maybeShowGuide();
+    },
+    applyLook: () => {
+      // cloth, cue and table wood are built at load: reload to show the new look
+      hud.toast('Applying the new look…', 3000);
+      setTimeout(() => location.reload(), 350);
+    },
+    toMenu: () => hud.cb.onMainMenu(),
+    rematch: () => game.rematch(),
+  });
+  game.ui = progressUI;
+  hud.onHome = () => progressUI.renderHome();
+  progressUI.renderHome();
+
   new OnlineUI({
     game,
     hud,
@@ -257,6 +297,7 @@ function start(saved = {}) {
       saveSettings(settings);
     },
     enterGame: () => {
+      game.career = null;
       hud.showMenu(false);
       hud.showHud(true);
       rig.setMode(game.overview ? 'overview' : 'aim');

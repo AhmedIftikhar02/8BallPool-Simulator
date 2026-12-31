@@ -500,6 +500,7 @@ export class Hud {
 
   showMenu(v) {
     $('menu').hidden = !v;
+    if (v && this.onHome) this.onHome();
   }
 
   showPause(v) {
@@ -574,10 +575,20 @@ export class Hud {
     if (!prep) return;
     $('db-name').textContent = prep.drill.name;
     $('db-var').textContent = prep.label;
+    $('db-next').hidden = false;
     const s = stat || { attempts: 0, made: 0, streak: 0, best: 0 };
     const pct = s.attempts ? ` (${Math.round((s.made / s.attempts) * 100)}%)` : '';
     $('db-stats').textContent = `${s.made}/${s.attempts} made${pct} · streak ${s.streak} · best ${s.best}`;
     this.setHint(prep.drill.tip);
+  }
+
+  /** The drill bar during the daily challenge: no next-variation button. */
+  setDailyBar(name, text) {
+    $('drillbar').hidden = false;
+    $('db-name').textContent = name;
+    $('db-var').textContent = '';
+    $('db-stats').textContent = text;
+    $('db-next').hidden = true;
   }
 
   openDrills(tab = 'drills') {
@@ -891,7 +902,7 @@ export class Hud {
   }
 
   hideMatchOverlays() {
-    for (const id of ['handover', 'decision', 'gameover', 'setup', 'ai-setup', 'online', 'netlost']) $(id).hidden = true;
+    for (const id of ['handover', 'decision', 'gameover', 'setup', 'ai-setup', 'online', 'netlost', 'pg-pop']) $(id).hidden = true;
   }
 
   setFps(text) {

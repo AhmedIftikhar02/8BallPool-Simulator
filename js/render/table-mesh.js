@@ -15,7 +15,10 @@ const RAIL_OPENING = 0.0005;
  * Shapes are drawn in the physics plane (x, y) and rotated so that
  * physics (x, y, z) → three.js (x, z, −y).
  */
-export function buildTableMesh(geom, quality) {
+/**
+ * look (Locker cosmetics, optional): {cloth:{color, sheen}, wood:{dark, light}}.
+ */
+export function buildTableMesh(geom, quality, look = {}) {
   const group = new THREE.Group();
   group.name = 'table';
   const t = geom.table;
@@ -26,7 +29,7 @@ export function buildTableMesh(geom, quality) {
   const railTop = t.railHeight;
 
   // ---- Materials -----------------------------------------------------------
-  const clothTex = clothTexture('#093c25');
+  const clothTex = clothTexture((look.cloth && look.cloth.color) || '#093c25');
   clothTex.repeat.set(5, 5);
   const weave = clothNormalMap();
   weave.repeat.set(28, 28); // ≈3.5 cm tiles: fine twill visible up close only
@@ -40,7 +43,7 @@ export function buildTableMesh(geom, quality) {
     metalness: 0,
     sheen: 0.35,
     sheenRoughness: 0.8,
-    sheenColor: new THREE.Color(0x2c7a52),
+    sheenColor: new THREE.Color((look.cloth && look.cloth.sheen) || '#2c7a52'),
     envMapIntensity: 0.06,
   };
   // Sheen + clear lighting model on High; phones get the standard model,
@@ -64,11 +67,13 @@ export function buildTableMesh(geom, quality) {
   const coat = !IS_MOBILE || quality === 'high';
   const Lacquer = coat ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
   const lacquer = (props, cc, ccr) => (coat ? { ...props, clearcoat: cc, clearcoatRoughness: ccr } : { ...props, roughness: Math.min(props.roughness, 0.55) });
-  const railWood = woodMaps({ size: texSize, seed: 3 });
+  const wood = look.wood || {};
+  const railWood = woodMaps({ size: texSize, seed: 3, ...(wood.dark ? { dark: wood.dark, light: wood.light } : {}) });
   for (const tx of Object.values(railWood)) tx.repeat.set(0.75, 3);
   // Under a clear coat the grain is felt, not seen: keep the normal map faint.
   const railMat = new Lacquer(lacquer({ ...railWood, normalScale: new THREE.Vector2(0.22, 0.22), roughness: 1.5, envMapIntensity: 0.7 }, 0.9, 0.06));
-  const apronWood = woodMaps({ size: texSize / 2, seed: 9, dark: [34, 17, 9], light: [78, 42, 22] });
+  const shade = (c, k) => c.map((v) => Math.round(v * k));
+  const apronWood = woodMaps({ size: texSize / 2, seed: 9, dark: wood.dark ? shade(wood.dark, 0.9) : [34, 17, 9], light: wood.light ? shade(wood.light, 0.93) : [78, 42, 22] });
   for (const tx of Object.values(apronWood)) tx.repeat.set(0.75, 3);
   const apronMat = new Lacquer(lacquer({ ...apronWood, normalScale: new THREE.Vector2(0.2, 0.2), roughness: 1.5, envMapIntensity: 0.5 }, 0.7, 0.12));
   const leatherMaps_ = leatherMaps({ size: quality === 'low' ? 256 : 512 });

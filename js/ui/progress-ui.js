@@ -1,0 +1,397 @@
+/**
+ * Screens for player progression: the home (main menu) header and daily
+ * card, career, VS intro, achievements, locker, daily result, match summary,
+ * celebrations and achievement toasts. Data comes from game/progress.js;
+ * actions go back through the callbacks given to the constructor.
+ */
+import {
+  profile,
+  levelFromXp,
+  LOCKER,
+  CAREER,
+  ACHIEVEMENTS,
+  achievementProgress,
+  itemState,
+  buyItem,
+  equipItem,
+  equippedLook,
+  newItemCount,
+  markSeen,
+  dailyState,
+  dailyWeek,
+  DAILY_TRIES,
+  careerStagesCleared,
+  findOpponent,
+} from '../game/progress.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+const ICON = {
+  star: '<svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>',
+  flame: '<svg viewBox="0 0 24 24"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.2 1.2-3.6 2.4-4.6.2 1.5 1 2.6 2.1 2.6C11 8.5 11.3 5.6 12 3z"/></svg>',
+  lock: '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  trophy: '<svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7M10 17h4"/></svg>',
+  cue: '<svg viewBox="0 0 24 24"><path d="M4 20 18 6M17 4l3 3M5.5 16.5l2 2"/></svg>',
+  target: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/></svg>',
+  map: '<svg viewBox="0 0 24 24"><path d="M9 4 4 6v14l5-2 6 2 5-2V4l-5 2zM9 4v14M15 6v14"/></svg>',
+  close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  check: '✓',
+};
+
+function stars(n, total = 3) {
+  let h = '<span class="stars">';
+  for (let i = 0; i < total; i++) h += ICON.star.replace('<svg', `<svg class="${i < n ? 'on' : ''}"`);
+  return h + '</span>';
+}
+
+function timeToMidnight() {
+  const now = new Date();
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const m = Math.max(0, Math.round((next - now) / 60000));
+  return `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+const LEVEL_NAME = { easy: 'Rookie', medium: 'Pro', hard: 'Legend' };
+
+export class ProgressUI {
+  /**
+   * cb: {playerName(), startDaily(practice), startCareer(oppId), applyLook(), toMenu(), rematch(), sound}
+   */
+  constructor(cb) {
+    this.cb = cb;
+    $('menu-career').addEventListener('click', () => this.openCareer());
+    $('menu-achievements').addEventListener('click', () => this.openAchievements());
+    $('menu-locker').addEventListener('click', () => this.openLocker('cloth'));
+    $('pg-screen').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-act]');
+      if (b) this.act(b.dataset.act, b.dataset);
+    });
+    $('pg-pop').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-act]');
+      if (b) this.act(b.dataset.act, b.dataset);
+    });
+  }
+
+  act(a, d) {
+    if (a === 'close') this.closeScreen();
+    else if (a === 'locker-tab') this.openLocker(d.kind);
+    else if (a === 'buy') {
+      if (buyItem(d.kind, d.id)) this.openLocker(d.kind);
+    } else if (a === 'equip') {
+      if (equipItem(d.kind, d.id)) this.cb.applyLook();
+    } else if (a === 'ach-tab') this.openAchievements(d.group);
+    else if (a === 'opp') this.openVs(d.id);
+    else if (a === 'start-career') {
+      this.closePop();
+      this.closeScreen();
+      this.cb.startCareer(d.id);
+    } else if (a === 'daily') {
+      this.cb.startDaily(false);
+    } else if (a === 'daily-practice') {
+      this.closePop();
+      this.cb.startDaily(true);
+    } else if (a === 'pop-close') this.closePop();
+    else if (a === 'to-menu') {
+      this.closePop();
+      this.cb.toMenu();
+    } else if (a === 'rematch' || a === 'next-frame') {
+      this.closePop();
+      this.cb.rematch();
+    } else if (a === 'replay') {
+      this.closePop();
+      this.cb.replay && this.cb.replay();
+    }
+  }
+
+  closeScreen() {
+    $('pg-screen').hidden = true;
+    $('menu').style.visibility = '';
+    this.renderHome();
+  }
+
+  closePop() {
+    $('pg-pop').hidden = true;
+    $('pg-fx').innerHTML = '';
+  }
+
+  // --------------------------------------------------------------- home
+  /** Level, XP, coins, the daily card and the menu sub-labels. */
+  renderHome() {
+    const p = profile();
+    const lv = levelFromXp(p.xp);
+    $('home-name').textContent = this.cb.playerName();
+    $('home-lv').querySelector('span').textContent = lv.level;
+    $('home-lv').style.setProperty('--p', Math.round((100 * lv.into) / lv.need));
+    $('home-xp').style.width = `${(100 * lv.into) / lv.need}%`;
+    $('home-xp-text').textContent = `Level ${lv.level} · ${lv.into.toLocaleString()} / ${lv.need.toLocaleString()} XP`;
+    $('home-coins').textContent = p.coins.toLocaleString();
+    const done = ACHIEVEMENTS.filter((a) => p.ach[a.id]).length;
+    $('ach-sub').textContent = `${done} / ${ACHIEVEMENTS.length}`;
+    const fresh = newItemCount();
+    $('locker-badge').hidden = !fresh;
+    $('locker-badge').textContent = fresh;
+    $('locker-sub').textContent = fresh ? `${fresh} new` : 'cloth · cues · tables';
+    $('career-sub').textContent = this.careerLabel();
+    this.renderDaily();
+  }
+
+  careerLabel() {
+    const p = profile();
+    for (let s = 0; s < CAREER.length; s++) {
+      const next = CAREER[s].opponents.find((o) => !p.career.beaten[o.id]);
+      if (next) return `Stage ${s + 1} · ${CAREER[s].city} · next: ${next.name}`;
+    }
+    return 'World champion · replay any match';
+  }
+
+  renderDaily() {
+    const d = dailyState();
+    const week = dailyWeek();
+    const title = `${d.name} · ${d.variant}`;
+    const dayName = new Date().toLocaleDateString('en', { weekday: 'short' });
+    let body;
+    if (d.done) {
+      body = `<div class="hd-eye">Daily challenge · ${dayName} · done</div>
+        <div class="hd-title">${esc(title)}</div>
+        <div style="display:flex;align-items:center;gap:8px">${stars(d.stars)}<span class="hd-sub">${d.stars ? `in ${d.tries} ${d.tries > 1 ? 'tries' : 'try'}` : 'no stars today'}</span></div>
+        <div class="hd-sub">New shot in ${timeToMidnight()}</div>`;
+    } else {
+      body = `<div class="hd-eye">Daily challenge · ${dayName}</div>
+        <div class="hd-title">${esc(title)}</div>
+        <div class="hd-sub">One shot, ${DAILY_TRIES} tries: ★★★ first try, ★★ second, ★ third.</div>`;
+    }
+    const streak = d.streak
+      ? `<div class="hd-streak">${ICON.flame}<span>${d.streak}-DAY STREAK</span><span class="hd-sub">· best ${d.bestStreak}</span></div>`
+      : `<div class="hd-streak">${ICON.flame}<span>START A STREAK TODAY</span>${d.bestStreak ? `<span class="hd-sub">· best ${d.bestStreak}</span>` : ''}</div>`;
+    const days = `<div class="hd-week">${week.map((w) => `<div class="hd-day ${w.done ? 'done' : ''} ${w.today ? 'today' : ''}"><i>${w.done ? ICON.check : w.today ? '!' : ''}</i>${w.label}</div>`).join('')}</div>`;
+    const btn = d.done
+      ? `<button class="btn" data-act="daily-practice-home">Practice this shot <small>no rewards</small></button>`
+      : `<button class="btn primary" data-act="daily-home">Play today's shot <small>${d.triesLeft} ${d.triesLeft === 1 ? 'try' : 'tries'} left</small></button>`;
+    const card = $('home-daily');
+    card.innerHTML = body + streak + days + btn;
+    card.querySelector('button').onclick = () => this.cb.startDaily(d.done);
+  }
+
+  // ------------------------------------------------------------- screens
+  screen(title, inner) {
+    const p = profile();
+    const lv = levelFromXp(p.xp);
+    $('pg-screen').innerHTML = `<div class="pg-wrap">
+      <div class="pg-head"><div class="lv-badge" style="--p:${Math.round((100 * lv.into) / lv.need)}"><span>${lv.level}</span></div>
+      <h2>${title}</h2><div class="coin-pill"><span class="coin"></span><b>${p.coins.toLocaleString()}</b></div>
+      <button class="icon-btn" data-act="close" aria-label="Close">${ICON.close}</button></div>
+      <div class="pg-body">${inner}</div></div>`;
+    $('pg-screen').hidden = false;
+    $('menu').style.visibility = 'hidden'; // full screen: nothing of the menu shows through
+  }
+
+  openCareer() {
+    const p = profile();
+    const cleared = careerStagesCleared();
+    const cur = Math.min(cleared, CAREER.length - 1);
+    this._stage = this._stage === undefined ? cur : this._stage;
+    const path = CAREER.map((s, i) => {
+      const state = i < cleared ? 'done' : i === cleared ? 'cur' : 'locked';
+      return `<div class="pg-city ${state}"><div class="pg-node">${i < cleared ? ICON.check : i + 1}</div>${esc(s.city)}</div>${i < CAREER.length - 1 ? `<div class="pg-link ${i < cleared ? 'done' : ''}"></div>` : ''}`;
+    }).join('');
+    const stage = CAREER[cur];
+    const nextIdx = stage.opponents.findIndex((o) => !p.career.beaten[o.id]);
+    const cards = stage.opponents
+      .map((o, i) => {
+        const beaten = !!p.career.beaten[o.id];
+        const open = beaten || i === nextIdx || nextIdx === -1;
+        const cls = beaten ? 'beaten' : open ? 'next' : 'locked';
+        const foot = beaten ? `${ICON.check} beaten · play again` : open ? `<span class="coin"></span>${o.prize} · race to ${o.raceTo}` : `${ICON.lock} ${o.boss ? 'stage boss' : 'locked'}`;
+        return `<button class="pg-opp ${cls}" ${open ? `data-act="opp" data-id="${o.id}"` : 'disabled'}>
+          <div class="pg-opp-top"><div class="pg-av" style="background:${o.color}">${esc(o.name[0])}</div><div><b>${esc(o.name)}</b><div class="pg-nick">"${esc(o.nick)}"</div></div></div>
+          <div>${o.tags.map((t) => `<span class="pg-tag">${esc(t)}</span>`).join('')}<span class="pg-tag">${LEVEL_NAME[o.level]}</span></div>
+          <div class="pg-foot">${foot}</div></button>`;
+      })
+      .join('');
+    this.screen(
+      'Career',
+      `<div class="pg-path">${path}</div>
+      <div class="pg-stagehead"><b>Stage ${cur + 1} · ${esc(stage.venue)}</b><span>Beat all four to move on · reward: ${esc(stage.reward)}</span></div>
+      <div class="pg-opps">${cards}</div>`
+    );
+  }
+
+  openVs(id) {
+    const f = findOpponent(id);
+    if (!f) return;
+    const o = f.opp;
+    const p = profile();
+    const lv = levelFromXp(p.xp).level;
+    $('pg-pop').innerHTML = `<div class="pg-vs">
+      <div class="pg-side"><div class="pg-bigav you">${esc((this.cb.playerName() || 'Y')[0])}</div><b>${esc(this.cb.playerName())}</b><span>Level ${lv}</span></div>
+      <div class="pg-mid"><div class="hd-eye">Career · ${esc(f.stage.city)} · match ${f.index + 1} of 4</div><div class="pg-vsword">VS</div>
+        <div class="hd-sub">${o.game === 'nine' ? '9-ball' : '8-ball'} · race to ${o.raceTo} frame${o.raceTo > 1 ? 's' : ''} · AI ${LEVEL_NAME[o.level]}</div>
+        <div class="coin-pill"><span class="coin"></span>${o.prize} coins · +${o.xp} XP</div>
+        <div class="pg-actions"><button class="btn ghost" data-act="pop-close">Back</button><button class="btn primary" data-act="start-career" data-id="${o.id}">Start match</button></div></div>
+      <div class="pg-side"><div class="pg-bigav" style="background:${o.color}">${esc(o.name[0])}</div><b>${esc(o.name)}</b><span class="pg-nick">"${esc(o.nick)}"</span><span class="pg-blurb">${esc(o.blurb)}</span></div>
+    </div>`;
+    $('pg-pop').hidden = false;
+  }
+
+  openAchievements(group = 'all') {
+    const p = profile();
+    const groups = [['all', 'All'], ['shots', 'Shots'], ['matches', 'Matches'], ['daily', 'Daily'], ['career', 'Career']];
+    const list = ACHIEVEMENTS.filter((a) => group === 'all' || a.group === group);
+    const done = ACHIEVEMENTS.filter((a) => p.ach[a.id]).length;
+    const icon = { shots: ICON.target, matches: ICON.trophy, daily: ICON.flame, career: ICON.map };
+    // finished first, then closest to done
+    const order = list
+      .map((a) => ({ a, pr: achievementProgress(a) }))
+      .sort((x, y) => (y.pr.done ? 2 : y.pr.goal ? y.pr.value / y.pr.goal : 0) - (x.pr.done ? 2 : x.pr.goal ? x.pr.value / x.pr.goal : 0));
+    const cards = order
+      .map(({ a, pr }) => {
+        const bar = !pr.done && pr.goal ? `<div class="pg-prog"><i style="width:${(100 * pr.value) / pr.goal}%"></i></div>` : '';
+        const count = !pr.done && pr.goal ? ` · ${pr.value}/${pr.goal}` : '';
+        return `<div class="pg-ach ${pr.done ? 'done' : ''}"><div class="pg-medal">${icon[a.group]}</div><div class="pg-ach-text"><b>${esc(a.name)}</b><span>${esc(a.desc)}${count}</span>${bar}</div><div class="pg-ach-coins"><span class="coin"></span>${a.coins}</div></div>`;
+      })
+      .join('');
+    this.screen(
+      'Achievements',
+      `<div class="pg-tabs">${groups.map(([g, n]) => `<button class="pg-tab ${g === group ? 'on' : ''}" data-act="ach-tab" data-group="${g}">${n}${g === 'all' ? ` · ${done}/${ACHIEVEMENTS.length}` : ''}</button>`).join('')}</div>
+      <div class="pg-achs">${cards}</div>`
+    );
+  }
+
+  openLocker(kind = 'cloth') {
+    const p = profile();
+    markSeen(kind);
+    const tabs = [['cloth', 'Cloth'], ['cue', 'Cues'], ['wood', 'Table wood']];
+    const items = LOCKER[kind]
+      .map((it) => {
+        const st = itemState(kind, it);
+        const eq = p.equipped[kind] === it.id;
+        const sw = kind === 'cue' ? `<div class="pg-cueart" style="background:${it.swatch}"></div>` : `<div class="pg-swatch" style="background:${it.swatch}"></div>`;
+        let foot;
+        let act = '';
+        if (eq) foot = '<span class="pg-eq">Equipped</span>';
+        else if (st.owned) {
+          foot = '<span>Tap to equip</span>';
+          act = `data-act="equip" data-kind="${kind}" data-id="${it.id}"`;
+        } else if (st.price) {
+          foot = `<span class="coin"></span>${st.price}${st.canBuy ? ' · buy' : ''}`;
+          if (st.canBuy) act = `data-act="buy" data-kind="${kind}" data-id="${it.id}"`;
+        } else foot = `${ICON.lock}${esc(st.locked)}`;
+        return `<button class="pg-item ${eq ? 'sel' : ''} ${!st.owned && !st.canBuy ? 'locked' : ''}" ${act} ${act ? '' : 'tabindex="-1"'}>${sw}<b>${esc(it.name)}</b><span class="pg-req">${foot}</span></button>`;
+      })
+      .join('');
+    this.screen(
+      'Locker',
+      `<div class="pg-tabs">${tabs.map(([k, n]) => `<button class="pg-tab ${k === kind ? 'on' : ''}" data-act="locker-tab" data-kind="${k}">${n}</button>`).join('')}</div>
+      <div class="pg-items">${items}</div>
+      <p class="hd-sub" style="margin:10px 0 0">Looks only: nothing here changes how the balls play. The table reloads to show a new look.</p>`
+    );
+  }
+
+  // -------------------------------------------------------------- popups
+  /** Daily challenge finished: stars and rewards. */
+  showDailyResult(res, name) {
+    const titles = ['Not today', 'Made it', 'Nice shot', 'Perfect shot!'];
+    const subs = ['No stars this time. A new shot comes tomorrow, and the streak still counts.', 'Potted on the third try.', 'Potted on the second try.', 'Potted on the first try.'];
+    $('pg-pop').innerHTML = `<div class="pg-card pg-result">
+      <div class="hd-eye">Daily challenge · ${esc(name)}</div>
+      <div class="pg-bigstars">${stars(res.stars)}</div>
+      <h3>${titles[res.stars]}</h3><p class="hd-sub">${subs[res.stars]}</p>
+      <div class="pg-rewards"><div><span class="coin"></span><b>+${res.coins}</b><span>coins</span></div><div><b class="gold">XP</b><b>+${res.xp}</b><span>experience</span></div><div>${ICON.flame}<b>${res.streak} day${res.streak > 1 ? 's' : ''}</b><span>streak</span></div></div>
+      ${this.unlockLines(res)}
+      <div class="pg-actions"><button class="btn ghost" data-act="daily-practice">Practice it</button><button class="btn primary" data-act="to-menu">Done</button></div>
+      <p class="hd-sub" style="margin:8px 0 0">New daily shot in ${timeToMidnight()}</p></div>`;
+    $('pg-pop').hidden = false;
+    if (res.stars === 3) this.confetti();
+    this.toastAchievements(res.achievements);
+  }
+
+  unlockLines(res) {
+    let h = '';
+    if (res.levelUp) h += `<div class="pg-unlock"><div class="lv-badge" style="--p:100"><span>${res.levelUp}</span></div><div><div class="hd-eye">Level up!</div><b>Level ${res.levelUp}</b></div></div>`;
+    for (const u of res.unlocks || []) {
+      const sw = u.kind === 'cue' ? `<div class="pg-cueart" style="background:${u.item.swatch}"></div>` : `<div class="pg-swatch sm" style="background:${u.item.swatch}"></div>`;
+      h += `<div class="pg-unlock">${sw}<div><div class="hd-eye">Unlocked</div><b>${esc(u.item.name)}</b><span class="hd-sub"> · equip it in the Locker</span></div></div>`;
+    }
+    return h;
+  }
+
+  /**
+   * End of a match or frame.
+   * info: {winnerName, reason, youWon (true/false/null for local 2P), frame:{score:[a,b], raceTo, over}, summary (recordMatch result) | null, opp}
+   */
+  showMatchEnd(info) {
+    const youWon = info.youWon;
+    const frameOnly = info.frame && !info.frame.over;
+    const title = frameOnly ? (youWon ? 'Frame won' : 'Frame lost') : youWon === null ? `${esc(info.winnerName)} wins` : youWon ? 'Victory' : 'Defeat';
+    const eye = info.frame ? `Career · ${esc(info.opp.name)} · ${info.frame.score[0]}–${info.frame.score[1]} (race to ${info.frame.raceTo})` : 'Game over';
+    let right = '';
+    let rows = '';
+    if (info.summary) {
+      const s = info.summary;
+      rows = s.rows.map(([l, x]) => `<div class="pg-row"><span>${esc(l)}</span><b>+${x} XP</b></div>`).join('');
+      rows += `<div class="pg-row total"><span>Total</span><b>+${s.xp} XP · +${s.coins} coins</b></div>`;
+      const lv = s.level;
+      right = `<div class="pg-lvline"><div class="lv-badge" style="--p:${Math.round((100 * lv.into) / lv.need)}"><span>${lv.level}</span></div><div><div class="hd-eye">${s.levelUp ? 'Level up!' : 'Level'}</div><b>Level ${lv.level}</b></div></div>
+        <div class="pg-lvbar"><i style="width:${(100 * lv.into) / lv.need}%"></i></div><div class="hd-sub">${lv.into.toLocaleString()} / ${lv.need.toLocaleString()} XP to level ${lv.level + 1}</div>
+        ${this.unlockLines({ unlocks: s.unlocks })}`;
+    }
+    const primary = frameOnly ? `<button class="btn primary" data-act="next-frame">Next frame</button>` : `<button class="btn primary" data-act="rematch">${info.frame ? 'Play again' : 'Rematch'}</button>`;
+    $('pg-pop').innerHTML = `<div class="pg-card pg-end ${info.summary ? 'wide' : ''}">
+      <div class="pg-end-l"><div class="hd-eye">${eye}</div><h3 class="${youWon ? 'gold' : ''}">${title}</h3><p class="hd-sub">${esc(info.reason)}</p>${rows ? `<div class="pg-rows">${rows}</div>` : ''}</div>
+      ${right ? `<div class="pg-end-r">${right}</div>` : ''}
+      <div class="pg-actions"><button class="btn ghost" data-act="to-menu">Menu</button>${primary}</div></div>`;
+    $('pg-pop').hidden = false;
+    if (youWon && !frameOnly) this.confetti();
+    if (info.summary) this.toastAchievements(info.summary.achievements);
+  }
+
+  // ----------------------------------------------------------- effects
+  confetti() {
+    const fx = $('pg-fx');
+    const cols = ['#ffcc00', '#1747c9', '#d0141f', '#5a2d91', '#ff6400', '#0b7a43', '#f3efe4', '#c9a45c'];
+    let h = '';
+    for (let i = 0; i < 70; i++) {
+      const x = Math.random() * 100;
+      const d = 1.6 + Math.random() * 1.6;
+      const delay = Math.random() * 0.6;
+      const w = 4 + Math.random() * 6;
+      h += `<i class="pg-conf" style="left:${x}%;width:${w}px;height:${w * 1.6}px;background:${cols[i % cols.length]};animation-duration:${d}s;animation-delay:${delay}s;--r:${Math.random() * 720 - 360}deg;--x:${Math.random() * 120 - 60}px"></i>`;
+    }
+    fx.innerHTML = h;
+    clearTimeout(this._fxT);
+    this._fxT = setTimeout(() => (fx.innerHTML = ''), 4200);
+  }
+
+  /** A special shot: big label over the table and a ring burst at the pocket (screen px). */
+  celebrate(label, at, xp = 0) {
+    const fx = $('pg-fx');
+    const ring = at ? `<div class="pg-ring" style="left:${at.x}px;top:${at.y}px"></div><div class="pg-ring r2" style="left:${at.x}px;top:${at.y}px"></div>` : '';
+    const lx = at ? Math.min(window.innerWidth - 110, Math.max(110, at.x)) : window.innerWidth / 2;
+    const ly = at ? Math.max(70, at.y - 64) : window.innerHeight * 0.35;
+    const el = document.createElement('div');
+    el.className = 'pg-burst';
+    el.innerHTML = `${ring}<div class="pg-label" style="left:${lx}px;top:${ly}px"><b>${esc(label)}</b>${xp ? `<span>+${xp} XP</span>` : ''}</div>`;
+    fx.append(el);
+    setTimeout(() => el.remove(), 1700);
+  }
+
+  toastAchievements(list) {
+    if (!list || !list.length) return;
+    const t = $('ach-toast');
+    let i = 0;
+    const next = () => {
+      if (i >= list.length) {
+        t.hidden = true;
+        return;
+      }
+      const a = list[i++];
+      t.innerHTML = `${ICON.trophy}<div><div class="hd-eye">Achievement unlocked</div><b>${esc(a.name)}</b></div><span class="coin"></span><b>+${a.coins}</b>`;
+      t.hidden = false;
+      setTimeout(next, 2600);
+    };
+    next();
+  }
+}
+
+export { equippedLook };

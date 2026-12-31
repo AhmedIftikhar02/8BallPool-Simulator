@@ -9,6 +9,26 @@ import { recordShot, recordRun, recordGame } from './stats-store.js';
 import { DRILLS, prepareVariation, judgeDrill, drillKey } from './drills.js';
 import { statFor, recordAttempt, saveSetup } from './practice-store.js';
 import { AiClient } from '../ai/ai-player.js';
+import { Vector3 } from 'three';
+import { dailyState, recordDailyTry, recordMatch, recordShotProgress, recordRunProgress, findOpponent, DAILY_TRIES } from './progress.js';
+
+const SLOWMO_SCALE = 0.35; // time scale of the short slow motion after a special pot
+const newTally = () => ({ pots: 0, bestRun: 0, fouls: 0, banks: 0, combos: 0 });
+
+/** Bank and combination pots in a shot's event log (break shots never count). */
+function specialPots(log, firstHit) {
+  let banks = 0;
+  let combos = 0;
+  const cushioned = new Set();
+  for (const e of log) {
+    if (e.type === 'cushion' && e.a !== 0) cushioned.add(e.a);
+    else if (e.type === 'pocket' && e.a !== 0) {
+      if (cushioned.has(e.a)) banks++;
+      else if (firstHit !== null && firstHit !== undefined && e.a !== firstHit) combos++;
+    }
+  }
+  return { banks, combos };
+}
 
 const DEG = Math.PI / 180;
 const CUE_GAP = 0.012; // resting tip distance behind the ball (m)
@@ -125,7 +145,7 @@ export class GameController {
   }
 
   nextVariation(step = 1) {
-    if (!this.drill) return;
+    if (!this.drill || this.daily) return;
     const n = this.drill.drill.variations.length;
     this.startDrill(this.drill.drill.id, (this.drill.vIndex + step + n) % n);
   }
@@ -138,6 +158,7 @@ export class GameController {
 
   clearDrill() {
     this.drill = null;
+    this.daily = null;
     this.drillVisual && this.drillVisual(null);
     this.hud.showDrillBar(null);
   }
@@ -145,6 +166,7 @@ export class GameController {
   judgeDrillShot() {
     const d = this.drill;
     const res = judgeDrill(d, this.shotLog, this.world);
+    if (this.daily) return this.judgeDaily(res);
     const key = drillKey(d.drill.id, d.vIndex);
     const s = recordAttempt(key, res.success);
     this.hud.showDrillBar(d, s);
@@ -184,6 +206,7 @@ export class GameController {
   /** Start a local match (8-ball or 9-ball); with aiLevel, player 2 is the AI. */
   startMatch(names, breaker = 0, aiLevel = null, game = this.gameType || 'eight') {
     this.gameType = game;
+    if (!this.career || this.career.frames[0] + this.career.frames[1] === 0) this.tally = newTally();
     this.leaveOnline();
     this.mode = '2p';
     this.matchNames = names;
@@ -212,6 +235,7 @@ export class GameController {
       }
       return;
     }
+    if (this.career && this.career.over) return this.startCareer(this.career.opp.id);
     this.startMatch(this.matchNames, nextBreaker, this.ai ? this.ai.level : null);
   }
 
@@ -351,6 +375,8 @@ export class GameController {
   shoot(power = this.hud.power, byAi = false) {
     if (!this.canShoot(byAi) || power < 0.01) return;
     if (!byAi) this.exitOrbit(); // watch your own shot from the cue
+    this._celebrate = !byAi && !(this.rules && this.rules.isBreak);
+    this._potsThisShot = 0;
     this.replayShot = null; // set again at the strike: never replay an older shot
     this.updateElevation();
     const cueSpeed = powerToCueSpeed(power, this.world.params);
@@ -560,7 +586,12 @@ export class GameController {
     }
     if (this.grab && this.dragFocus) this.moveBallToward(this.grab.id, this.grab.tx, this.grab.ty, 1 - Math.exp(-dt * 28));
     if (this.phase === 'rolling' || (this.stroke && this.stroke.struck)) {
-      this.acc += dt;
+      let scale = 1;
+      if (this.slowmo > 0) {
+        this.slowmo -= dt;
+        scale = SLOWMO_SCALE;
+      }
+      this.acc += dt * scale;
       const h = w.params.timeStep;
       let n = 0;
       while (this.acc >= h && n < MAX_STEPS_PER_FRAME) {
@@ -672,6 +703,7 @@ export class GameController {
     for (const e of ev) {
       this.shotLog.push(e);
       if (e.type === 'strike') continue;
+      if (e.type === 'pocket') this.celebratePot(e);
       // Collisions earlier in this frame play that much earlier (a break
       // becomes a cascade of clicks) and are panned to where they happened.
       const b = e.a !== undefined ? this.world.ball(e.a) : null;
@@ -759,8 +791,19 @@ export class GameController {
       const pots = rec.pocketed.filter((p) => p.id !== 0).length;
       recordShot({ pots, foul: out.foul, isBreak: wasBreak });
       this._run = (this._run || 0) + (out.foul ? 0 : pots);
+      const t = this.tally || (this.tally = newTally());
+      if (out.foul) t.fouls++;
+      else {
+        t.pots += pots;
+        const sp = wasBreak ? { banks: 0, combos: 0 } : specialPots(this.shotLog, rec.firstHit);
+        t.banks += sp.banks;
+        t.combos += sp.combos;
+        this.toastAch(recordShotProgress({ pots, ...sp }));
+      }
       if (!out.continueTurn || out.gameOver) {
         recordRun(this._run);
+        t.bestRun = Math.max(t.bestRun, this._run);
+        this.toastAch(recordRunProgress(this._run));
         this._run = 0;
       }
     }
@@ -786,7 +829,7 @@ export class GameController {
         recordGame({ kind, won: kind !== 'local' && this.isLocalPlayer(out.winner), level: this.ai && this.ai.level, game: r.type || 'eight' });
       }
       if (this.haptics) this.haptics.pattern(this.ai && out.winner === this.ai.player ? ['heavy'] : ['medium', 110, 'medium', 110, 'heavy']);
-      this.hud.showGameOver(r.players[out.winner].name, out.reasons[0], () => this.rematch());
+      this.endGame(out);
       return;
     }
     if (out.decision) {
@@ -886,6 +929,110 @@ export class GameController {
     }
     if (this.net && this.remoteTurn) this.hud.setHint(`${player.name} is aiming…`);
     if (this.aiTurn) this.startAiTurn();
+  }
+
+  toastAch(list) {
+    if (list && list.length && this.ui) this.ui.toastAchievements(list);
+  }
+
+  /** A game ended: frames in a career match, XP and the summary screen. */
+  endGame(out) {
+    const r = this.rules;
+    const reason = out.reasons[0];
+    const winnerName = r.players[out.winner].name;
+    if (!this.ui) {
+      this.hud.showGameOver(winnerName, reason, () => this.rematch());
+      return;
+    }
+    if (this.career) {
+      const c = this.career;
+      c.frames[out.winner]++;
+      c.over = c.frames[out.winner] >= c.opp.raceTo;
+      const summary = c.over ? recordMatch({ kind: 'career', won: out.winner === 0, tally: this.tally, opp: c.opp, reason, game: r.type }) : null;
+      this.ui.showMatchEnd({ winnerName, reason, youWon: out.winner === 0, frame: { score: [...c.frames], raceTo: c.opp.raceTo, over: c.over }, summary, opp: c.opp });
+      return;
+    }
+    const counted = !!(this.ai || this.net);
+    const youWon = counted ? this.isLocalPlayer(out.winner) : null;
+    const summary = counted ? recordMatch({ kind: this.ai ? 'ai' : 'online', won: youWon, level: this.ai && this.ai.level, tally: this.tally, reason, game: r.type }) : null;
+    this.ui.showMatchEnd({ winnerName, reason, youWon, summary });
+  }
+
+  // ------------------------------------------------------- daily challenge
+  /** Today's shot. practice: play it again without rewards (after it is done). */
+  startDaily(practice = false) {
+    const d = dailyState();
+    this.startPractice();
+    this.daily = { key: d.key, practice: practice || d.done, name: `${d.name} · ${d.variant}` };
+    this.startDrill(d.drillId, d.vIndex);
+    this.showDailyBar();
+  }
+
+  showDailyBar() {
+    const st = dailyState(this.daily.key);
+    const n = Math.min(DAILY_TRIES, st.tries + 1);
+    const text = this.daily.practice ? 'Practice · no rewards' : `Try ${n} of ${DAILY_TRIES} · make it now for ${'★'.repeat(DAILY_TRIES + 1 - n)}`;
+    this.hud.setDailyBar(`Daily · ${this.daily.name}`, text);
+  }
+
+  judgeDaily(res) {
+    if (this.daily.practice) {
+      this.hud.toast(res.success ? 'Success' : res.reason, 2000);
+      this.hud.setHint('Press Reset (R) to try again');
+      return;
+    }
+    const out = recordDailyTry(res.success, this.daily.key);
+    if (out === null) {
+      const st = dailyState(this.daily.key);
+      this.hud.toast(`${res.reason} · ${st.triesLeft} ${st.triesLeft === 1 ? 'try' : 'tries'} left`, 2200);
+      const token = (this._dailyToken = (this._dailyToken || 0) + 1);
+      setTimeout(() => {
+        if (token !== this._dailyToken || !this.daily || this.phase !== 'aim') return;
+        this.resetDrill();
+        this.showDailyBar();
+      }, 1400);
+      this.showDailyBar();
+      return;
+    }
+    this.daily.practice = true;
+    this.showDailyBar();
+    if (this.ui) this.ui.showDailyResult(out, this.daily.name);
+  }
+
+  // --------------------------------------------------------------- career
+  startCareer(oppId) {
+    const f = findOpponent(oppId);
+    if (!f) return;
+    this.career = { opp: f.opp, frames: [0, 0], over: false };
+    this.tally = newTally();
+    this.startMatch([this.settings.playerName || 'You', f.opp.name], 0, f.opp.level, f.opp.game);
+  }
+
+  // ------------------------------------------------------------ celebration
+  /** Screen position of a pocket (for the celebration burst). */
+  pocketScreen(i) {
+    const p = this.geom.pockets[i];
+    if (!p) return null;
+    const v = new Vector3(p.x, 0, -p.y).project(this.view.camera);
+    const r = this.view.renderer.domElement.getBoundingClientRect();
+    return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+  }
+
+  /** Called for each pocket event while balls roll: label special pots and slow time briefly. */
+  celebratePot(e) {
+    if (!this._celebrate || e.a === 0 || !this.ui) return;
+    this._potsThisShot = (this._potsThisShot || 0) + 1;
+    let label = null;
+    const cushioned = this.shotLog.some((x) => x.type === 'cushion' && x.a === e.a && x.time <= e.time);
+    const first = this.shotLog.find((x) => x.type === 'ball' && (x.a === 0 || x.b === 0));
+    const firstHit = first ? (first.a === 0 ? first.b : first.a) : null;
+    if (cushioned) label = 'Bank shot!';
+    else if (firstHit !== null && firstHit !== e.a) label = 'Combo!';
+    else if (this._potsThisShot === 2) label = 'Double!';
+    if (!label) return;
+    // no XP chip here: the shot may still turn out a foul; XP is counted in the match summary
+    this.ui.celebrate(label, this.pocketScreen(e.pocket));
+    this.slowmo = 0.8;
   }
 
   /** Whether seat `idx` is the person holding this device (vs the AI, or online). */

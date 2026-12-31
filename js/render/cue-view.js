@@ -9,7 +9,8 @@ const CUE_LENGTH = 1.47; // 58 in
  * oriented so +Y points backwards from the cue ball along the stroke line.
  */
 export class CueView {
-  constructor(scene) {
+  /** look (Locker cosmetics, optional): {forearm: [darkRGB, lightRGB]} for the forearm and butt wood. */
+  constructor(scene, look = {}) {
     this.group = new THREE.Group();
     this.group.name = 'cue';
     // Grain runs along the cue: rotate the generated maps a quarter turn.
@@ -22,7 +23,8 @@ export class CueView {
       return maps;
     };
     const maple = along(woodMaps({ size: 512, seed: 61, dark: [196, 160, 112], light: [232, 206, 164] }), 0.6, 1);
-    const ebony = along(woodMaps({ size: 512, seed: 17, dark: [14, 9, 7], light: [46, 28, 18] }), 0.6, 1);
+    const [fd, fl] = look.forearm || [[14, 9, 7], [46, 28, 18]];
+    const ebony = along(woodMaps({ size: 512, seed: 17, dark: fd, light: fl }), 0.6, 1);
     const linen = linenWrapMaps({ size: 256 });
     for (const t of Object.values(linen)) t.repeat.set(1, 4);
 
