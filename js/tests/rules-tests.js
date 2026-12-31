@@ -1,4 +1,5 @@
 import { EightBallRules, shotRecordFromEvents, SOLIDS, STRIPES } from '../game/rules.js';
+import { NineBallRules } from '../game/nine-ball.js';
 
 /** Rules checks: each builds a game state and a shot, then checks the ruling. */
 
@@ -17,6 +18,15 @@ function afterBreak(groups = null) {
     r.players[1].group = groups[1];
     r.tableOpen = false;
   }
+  return r;
+}
+
+const NINE = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+
+function nineAfterBreak() {
+  const r = new NineBallRules();
+  r.isBreak = false;
+  r.ballInHand = null;
   return r;
 }
 
@@ -135,6 +145,70 @@ export const ruleTests = [
       const r = afterBreak(['solids', 'stripes']);
       const o = r.judge(shot({ firstHit: 2, railAfterHit: true, pocketed: [{ id: 8, pocket: 0 }] }), ALL);
       return check(o.gameOver && o.winner === 1, o.reasons.join('; '));
+    },
+  },
+  // ------------------------------------------------------------- 9-ball
+  {
+    name: '9-ball: legal break with a pot keeps the breaker at the table',
+    run() {
+      const r = new NineBallRules();
+      const o = r.judge(shot({ firstHit: 1, pocketed: [{ id: 4, pocket: 2 }], breakRailBalls: 2 }), NINE);
+      return check(o.continueTurn && !o.foul && r.current === 0, o.reasons.join('; '));
+    },
+  },
+  {
+    name: '9-ball: the 9 on a legal break wins',
+    run() {
+      const r = new NineBallRules();
+      const o = r.judge(shot({ firstHit: 1, pocketed: [{ id: 9, pocket: 1 }], breakRailBalls: 5 }), NINE);
+      return check(o.gameOver && o.winner === 0, o.reasons.join('; '));
+    },
+  },
+  {
+    name: '9-ball: hitting a higher ball before the lowest is a foul, ball in hand anywhere',
+    run() {
+      const r = nineAfterBreak();
+      const o = r.judge(shot({ firstHit: 5, railAfterHit: true }), new Set([2, 5, 9]));
+      return check(o.foul && r.current === 1 && r.ballInHand === 'anywhere', o.reasons.join('; '));
+    },
+  },
+  {
+    name: '9-ball: combination on the 9 (lowest ball hit first) wins',
+    run() {
+      const r = nineAfterBreak();
+      const o = r.judge(shot({ firstHit: 3, railAfterHit: true, pocketed: [{ id: 9, pocket: 4 }] }), new Set([3, 6, 9]));
+      return check(o.gameOver && o.winner === 0, o.reasons.join('; '));
+    },
+  },
+  {
+    name: '9-ball: the 9 pocketed on a foul is re-spotted and the turn passes',
+    run() {
+      const r = nineAfterBreak();
+      const o = r.judge(shot({ firstHit: 3, railAfterHit: true, pocketed: [{ id: 9, pocket: 4 }, { id: 0, pocket: 1 }] }), new Set([3, 9]));
+      return check(!o.gameOver && o.foul && o.respot === 9 && r.current === 1, o.reasons.join('; '));
+    },
+  },
+  {
+    name: '9-ball: three fouls in a row lose the game',
+    run() {
+      const r = nineAfterBreak();
+      const miss = () => shot({ firstHit: null });
+      r.judge(miss(), new Set([2, 9]));
+      r.current = 0;
+      r.judge(miss(), new Set([2, 9]));
+      r.current = 0;
+      const o = r.judge(miss(), new Set([2, 9]));
+      return check(o.gameOver && o.winner === 1, o.reasons.join('; '));
+    },
+  },
+  {
+    name: '9-ball: a legal shot clears the foul count',
+    run() {
+      const r = nineAfterBreak();
+      r.judge(shot({ firstHit: null }), new Set([2, 9]));
+      r.current = 0;
+      r.judge(shot({ firstHit: 2, railAfterHit: true }), new Set([2, 9]));
+      return check(r.fouls[0] === 0, `fouls=${r.fouls.join(',')}`);
     },
   },
   {

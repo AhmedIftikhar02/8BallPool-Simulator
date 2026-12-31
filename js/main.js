@@ -17,6 +17,7 @@ import { mergeStaticMeshes } from './render/merge-static.js';
 import { lockLandscape, landscapeHeld } from './ui/orientation.js';
 import { Haptics } from './ui/haptics.js';
 import { OnlineUI } from './ui/online-ui.js';
+import { getStats, resetStats } from './game/stats-store.js';
 
 function start(saved = {}) {
   document.body.classList.toggle('mobile', IS_MOBILE);
@@ -52,6 +53,8 @@ function start(saved = {}) {
     onTogglePlace: () => game.toggleTool('place'),
     onToggleEdit: () => game.toggleTool('edit'),
     onToggleCamera: () => game.toggleOverview(),
+    onToggleOrbit: () => game.toggleOrbit(),
+    onReplay: () => game.toggleReplay(),
     onStartPractice: () => {
       sound.unlock();
       hud.showMenu(false);
@@ -60,24 +63,26 @@ function start(saved = {}) {
       rig.setMode(game.overview ? 'overview' : 'aim');
       hud.maybeShowGuide();
     },
-    onStartMatch: (names) => {
+    onStartMatch: (names, gameType = 'eight') => {
       sound.unlock();
       hud.showMenu(false);
       hud.showHud(true);
-      game.startMatch(names);
+      game.startMatch(names, 0, null, gameType);
       rig.setMode(game.overview ? 'overview' : 'aim');
       hud.maybeShowGuide();
     },
-    onStartAiMatch: (name, level) => {
+    onStartAiMatch: (name, level, gameType = 'eight') => {
       sound.unlock();
       hud.showMenu(false);
       hud.showHud(true);
-      game.startMatch([name, `Computer · ${{ easy: 'Easy', medium: 'Medium', hard: 'Hard' }[level]}`], 0, level);
+      game.startMatch([name, `AI · ${{ easy: 'Rookie', medium: 'Pro', hard: 'Legend' }[level]}`], 0, level, gameType);
       rig.setMode(game.overview ? 'overview' : 'aim');
       hud.maybeShowGuide();
     },
     onMainMenu: () => {
       pause(false);
+      game.endReplay();
+      game.exitOrbit();
       hud.hideMatchOverlays();
       game.blocked = false;
       game.leaveOnline();
@@ -98,6 +103,8 @@ function start(saved = {}) {
       if (game.mode !== '2p' || !game.rules || game.rules.winner !== null) return false;
       return game.net ? 'online' : 'match';
     },
+    getStats: () => getStats(),
+    resetStats: () => resetStats(),
     getSettings: () => settings,
     getGeometry: () => game.geom,
     onSettingsChange: (patch) => {
@@ -207,9 +214,14 @@ function start(saved = {}) {
     onAimDrag: (dx, fine, type) => game.aimDrag(dx, fine, type),
     onAimAt: (p) => game.aimAt(p),
     onZoom: (d) => {
+      if (rig.orbit) return rig.orbitZoom(d * settings.zoomSensitivity);
       if (game.overview) return;
       rig.zoomBy(d * settings.zoomSensitivity);
     },
+    orbitActive: () => !!rig.orbit,
+    onOrbitStart: () => game.enterOrbit(),
+    onOrbitExit: () => game.exitOrbit(),
+    onOrbitDrag: (dx, dy) => rig.orbitDrag(dx, dy),
     pickBall: (p) => game.pickBall(p),
     onBallDragStart: (id) => game.dragStart(id),
     onBallDrag: (id, p) => game.dragBall(id, p),
@@ -260,10 +272,15 @@ function start(saved = {}) {
       else if (!document.getElementById('drills').hidden) document.getElementById('drills').hidden = true;
       else if (!document.getElementById('settings').hidden) hud.closeSettings();
       else if (!document.getElementById('spin-editor').hidden) document.getElementById('spin-editor').hidden = true;
+      else if (game.phase === 'replay') game.toggleReplay();
+      else if (rig.orbit) game.exitOrbit();
       else pause(!paused);
       return true;
     }
     if (k === '?') return hud.showGuide(), true;
+    // looking around and replays work while the friend or the computer plays too
+    if ((k === 'o' || k === 'O') && document.getElementById('pause').hidden) return game.toggleOrbit(), true;
+    if ((k === 'p' || k === 'P') && document.getElementById('pause').hidden) return game.toggleReplay(), true;
     if (game.inputLocked) return false; // the computer or the friend is at the table
     if (!document.getElementById('pause').hidden || !document.getElementById('drills').hidden || !document.getElementById('guide').hidden || game.blocked) return false;
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
@@ -272,8 +289,8 @@ function start(saved = {}) {
       game.heading += (k === 'ArrowLeft' ? 1 : -1) * step * (Math.PI / 180);
       return true;
     }
-    if (k === 'ArrowUp') return rig.zoomBy(-0.05), true;
-    if (k === 'ArrowDown') return rig.zoomBy(0.05), true;
+    if (k === 'ArrowUp') return rig.orbit ? rig.orbitZoom(-0.05) : rig.zoomBy(-0.05), true;
+    if (k === 'ArrowDown') return rig.orbit ? rig.orbitZoom(0.05) : rig.zoomBy(0.05), true;
     if (k === 'w' || k === 'W') return hud.nudgePower(0.02), true;
     if (k === 's' || k === 'S') return hud.nudgePower(-0.02), true;
     if (k === ' ') return game.shoot(), true;

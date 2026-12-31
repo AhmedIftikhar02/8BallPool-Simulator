@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS = {
   showFps: false,
   vibration: true, // haptic feedback on hits, pots and fouls (phones)
   aiLevel: 'medium', // last difficulty picked against the computer
+  gameType: 'eight', // last game picked: 'eight' | 'nine'
   playerName: 'Player 1',
   frameCap: 0, // fps limit: 0 = display refresh rate; phones default to 60
   defaultElevation: 4, // degrees

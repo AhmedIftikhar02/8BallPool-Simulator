@@ -4,7 +4,8 @@ import * as THREE from 'three';
  * Pointer, touch and keyboard input on the 3D view.
  *  - one finger / mouse drag: aim (or move a ball in placement modes)
  *  - two-finger pinch or mouse wheel: zoom
- *  - double-click / double-tap: aim at that spot
+ *  - double-click / double-tap: aim at that spot (leaves the 360° view there)
+ *  - 360° view (or right / middle mouse drag): drag turns the camera
  * Emits intents through callbacks; owns no game state.
  */
 export class TableInput {
@@ -30,6 +31,7 @@ export class TableInput {
       this.cb.onZoom(e.deltaY * 0.0009);
     }, { passive: false });
     canvas.addEventListener('dblclick', (e) => {
+      if (this.cb.orbitActive()) return this.cb.onOrbitExit();
       const p = this.tablePoint(e.clientX, e.clientY);
       if (p) this.cb.onAimAt(p);
     });
@@ -62,16 +64,30 @@ export class TableInput {
     }
     if (this.pointers.size > 2) return;
 
+    // right / middle mouse drag: look around in the 360° view from any view
+    if (e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)) {
+      if (!this.cb.orbitActive()) this.cb.onOrbitStart();
+      this.drag = { kind: 'orbit', lastX: e.clientX, lastY: e.clientY };
+      return;
+    }
+
     // double tap (touch)
     if (e.pointerType !== 'mouse') {
       const now = performance.now();
       if (this.lastTap && now - this.lastTap.t < 320 && Math.hypot(e.clientX - this.lastTap.x, e.clientY - this.lastTap.y) < 30) {
+        this.lastTap = null;
+        if (this.cb.orbitActive()) return this.cb.onOrbitExit();
         const p = this.tablePoint(e.clientX, e.clientY);
         if (p) this.cb.onAimAt(p);
-        this.lastTap = null;
         return;
       }
       this.lastTap = { t: now, x: e.clientX, y: e.clientY };
+    }
+
+    // 360° view: one finger / left drag turns the camera instead of aiming
+    if (this.cb.orbitActive()) {
+      this.drag = { kind: 'orbit', lastX: e.clientX, lastY: e.clientY };
+      return;
     }
 
     const p = this.tablePoint(e.clientX, e.clientY);
@@ -97,6 +113,12 @@ export class TableInput {
       return;
     }
     if (!this.drag) return;
+    if (this.drag.kind === 'orbit') {
+      this.cb.onOrbitDrag(e.clientX - this.drag.lastX, e.clientY - this.drag.lastY);
+      this.drag.lastX = e.clientX;
+      this.drag.lastY = e.clientY;
+      return;
+    }
     if (this.drag.kind === 'aim') {
       const dx = e.clientX - this.drag.lastX;
       this.drag.lastX = e.clientX;

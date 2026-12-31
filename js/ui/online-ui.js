@@ -50,6 +50,7 @@ export class OnlineUI {
 
   open() {
     $('online-name').value = this.settings.playerName || 'Player 1';
+    this.hud.showGame(this.settings.gameType || 'eight');
     this.view('home');
     this.error('');
     $('online').hidden = false;
@@ -89,6 +90,7 @@ export class OnlineUI {
   }
 
   async create() {
+    this.game.gameType = this.hud.selectedGame(); // the host picks the game; the guest gets it in 'start'
     this.sound.unlock();
     this.saveName();
     this.error('');

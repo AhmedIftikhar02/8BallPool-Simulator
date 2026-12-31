@@ -28,6 +28,7 @@ export function groupOf(id) {
 
 export class EightBallRules {
   constructor(names = ['Player 1', 'Player 2'], breaker = 0) {
+    this.type = 'eight';
     this.players = names.map((name) => ({ name, group: null }));
     this.current = breaker;
     this.breaker = breaker;

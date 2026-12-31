@@ -119,6 +119,19 @@
     padding: 9px 16px; border-radius: 10px; font: 600 14px/1.2 var(--display); letter-spacing: .1em; text-transform: uppercase;
     transition: opacity .25s, transform .25s; pointer-events: none; white-space: nowrap;
   }
+  /* Shot result banner: what the last shot did and who plays next */
+  .result { position: absolute; left: 50%; top: calc(var(--sat) + var(--edge) + 64px); transform: translate(-50%, -8px); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s;
+    min-width: 220px; max-width: min(520px, calc(100vw - 2 * var(--edge) - 160px)); padding: 10px 18px 11px; border-radius: 12px; text-align: center; border-top: 3px solid var(--muted); }
+  .result.show { opacity: 1; transform: translate(-50%, 0); }
+  .result.good { border-top-color: #6fcf8f; }
+  .result.foul { border-top-color: #ff7a66; }
+  .result.info { border-top-color: var(--gold); }
+  .rs-title { font: 700 18px/1.1 var(--display); letter-spacing: .12em; text-transform: uppercase; }
+  .result.good .rs-title { color: #8fe0a8; }
+  .result.foul .rs-title { color: #ff9b8a; }
+  .result.info .rs-title { color: var(--gold); }
+  .rs-detail { margin-top: 4px; font-size: 13px; color: var(--muted); line-height: 1.35; }
+  .rs-detail:empty { display: none; }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
   .hint { position: absolute; left: 50%; bottom: calc(var(--sab) + 76px); transform: translateX(-50%); color: var(--muted); font-size: 12px; text-align: center; pointer-events: none; text-shadow: 0 1px 2px #000; white-space: nowrap; }
   .fps { position: absolute; left: calc(var(--sal) + var(--edge)); top: calc(var(--sat) + 64px); font: 11px/1 ui-monospace, monospace; color: var(--muted); pointer-events: none; }
@@ -142,6 +155,18 @@
   .btn:hover { background: rgba(255,255,255,.07); border-color: rgba(201,164,92,.45); }
   .btn:active { transform: scale(.99); }
   .update-ready { position: fixed; left: 50%; bottom: calc(var(--sab) + 120px); transform: translateX(-50%); z-index: 50; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--gold); color: var(--gold); font: 600 13px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; cursor: pointer; }
+  .stat-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+  .stat-tile { padding: 10px 8px; border: 1px solid var(--line); border-radius: 10px; text-align: center; }
+  .stat-tile b { display: block; font: 700 22px/1.1 var(--display); color: var(--gold); letter-spacing: .04em; }
+  .stat-tile span { display: block; margin-top: 4px; font-size: 11px; color: var(--muted); }
+  .stat-rows { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .stat-rows th, .stat-rows td { padding: 7px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+  .stat-rows th:first-child, .stat-rows td:first-child { text-align: left; }
+  .stat-rows th { font: 600 11px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .stat-empty { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+  .stats-foot { display: flex; gap: 8px; }
+  .stats-foot .btn { flex: 1; justify-content: center; }
+  @media (max-width: 420px) { .stat-tiles { grid-template-columns: repeat(2, 1fr); } }
   .confirm-text { margin: 0 0 4px; color: var(--muted); font-size: 14px; line-height: 1.4; }
   .btn.primary { background: linear-gradient(180deg, #d4b06a, #b48d45); border-color: transparent; color: #17120a; }
   .btn small { font: 500 11px/1 var(--body); letter-spacing: 0; text-transform: none; opacity: .7; }
@@ -214,6 +239,7 @@
   .pb.stripe { background: #f4f1e6 !important; }
   .pb.stripe::after { content: ""; position: absolute; left: 0; right: 0; top: 4px; height: 6px; background: var(--c); }
   .pb.gone { opacity: .16; }
+  .pb.next { outline: 2px solid var(--gold); outline-offset: 1px; }
   .pb.eight { background: #151515; outline: 1px solid rgba(255,255,255,.35); }
   .body-2p .practice-only { display: none; }
   @media (max-width: 760px) {
@@ -383,6 +409,12 @@
       <button class="icon-btn practice-only" id="btn-edit" title="Arrange balls (E)" aria-label="Arrange balls" aria-pressed="false">
         <svg viewBox="0 0 24 24"><path d="M8 11V5a1.5 1.5 0 0 1 3 0v5M11 10V4a1.5 1.5 0 0 1 3 0v6M14 10V5.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-1a5 5 0 0 1-4.2-2.3L4 14.5a1.5 1.5 0 0 1 2.4-1.8L8 14"/></svg>
       </button>
+      <button class="icon-btn" id="btn-replay" title="Replay last shot (P)" aria-label="Replay last shot" hidden>
+        <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4.5h4.5"/><path d="M10 9l5 3-5 3z"/></svg>
+      </button>
+      <button class="icon-btn" id="btn-orbit" title="360° view (O)" aria-label="360 degree view" aria-pressed="false">
+        <svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="4"/><path d="M17.5 7.6 21 8.2l-1 3.3"/><circle cx="12" cy="12" r="1.6"/></svg>
+      </button>
       <button class="icon-btn" id="btn-camera" title="Table view (C)" aria-label="Toggle table view" aria-pressed="false">
         <svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="8" cy="12" r="1"/><circle cx="16" cy="12" r="1"/></svg>
       </button>
@@ -433,6 +465,7 @@
 
     <div class="hint" id="hint"></div>
     <div class="toast glass" id="toast"></div>
+    <div class="result glass" id="result" role="status" aria-live="polite"><div class="rs-title" id="rs-title"></div><div class="rs-detail" id="rs-detail"></div></div>
     <div class="fps" id="fps" hidden></div>
   </div>
 
@@ -445,14 +478,29 @@
         <p>9-ft table · physics-based simulation</p>
       </div>
       <div class="stack">
-        <button class="btn primary" id="menu-ai">Play vs Computer <small>8-ball · 3 levels</small></button>
+        <button class="btn primary" id="menu-ai">Challenge the AI <small>8-ball · 9-ball · 3 levels</small></button>
         <button class="btn" id="menu-online">Play Online <small>with a friend · room code</small></button>
         <button class="btn" id="menu-play">Play Game <small>2 players · same device</small></button>
         <button class="btn" id="menu-practice">Practice Mode <small>Solo table</small></button>
+        <button class="btn" id="menu-stats">Your stats <small>record · best run · win rate</small></button>
         <button class="btn" id="menu-settings">Settings</button>
         <a class="btn" id="menu-app" href="https://github.com/AhmedIftikhar02/8BallPool-Simulator/releases/latest/download/8BallPool-Simulator.apk" target="_blank" rel="noopener">Download mobile app <small>Android · APK</small></a>
       </div>
       <p class="menu-foot"><a href="tests.html" target="_blank" rel="noopener">Physics validation checks</a></p>
+    </div>
+  </div>
+
+  <!-- Player statistics -->
+  <div class="overlay menu-bg" id="stats" hidden>
+    <div class="card settings-card">
+      <div class="panel-head"><h2>Your stats</h2>
+        <button class="icon-btn" type="button" id="stats-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="settings-body" id="stats-body"></div>
+      <div class="settings-foot stats-foot">
+        <button class="btn ghost" type="button" id="stats-reset">Reset stats</button>
+        <button class="btn primary" type="button" id="stats-done">Done</button>
+      </div>
     </div>
   </div>
 
@@ -479,7 +527,13 @@
       <div class="stack">
         <label class="field"><span>Player 1 · breaks first</span><input id="name-0" maxlength="16" value="Player 1" autocomplete="off"></label>
         <label class="field"><span>Player 2</span><input id="name-1" maxlength="16" value="Player 2" autocomplete="off"></label>
-        <p class="note">WPA 8-ball. Only the 8-ball is called. Fouls give ball in hand anywhere.</p>
+        <div class="field"><span>Game</span>
+          <div class="seg game-seg" role="group" aria-label="Game" data-for="setup">
+            <button type="button" data-game="eight" aria-pressed="true">8-Ball</button>
+            <button type="button" data-game="nine" aria-pressed="false">9-Ball</button>
+          </div>
+        </div>
+        <p class="note game-note">WPA 8-ball. Only the 8-ball is called. Fouls give ball in hand anywhere.</p>
         <button class="btn primary" type="submit" style="justify-content:center">Start match</button>
       </div>
     </form>
@@ -488,16 +542,22 @@
   <!-- Match against the computer -->
   <div class="overlay menu-bg" id="ai-setup" hidden>
     <form class="card" id="ai-form">
-      <div class="panel-head"><h2>Play vs Computer</h2>
+      <div class="panel-head"><h2>Challenge the AI</h2>
         <button class="icon-btn" type="button" id="ai-close" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
       <div class="stack">
         <label class="field"><span>Your name · you break first</span><input id="ai-name" maxlength="16" value="Player 1" autocomplete="off"></label>
         <div class="field"><span>Difficulty</span>
           <div class="seg ai-levels" role="group" aria-label="Difficulty">
-            <button type="button" data-level="easy" aria-pressed="false">Easy</button>
-            <button type="button" data-level="medium" aria-pressed="true">Medium</button>
-            <button type="button" data-level="hard" aria-pressed="false">Hard</button>
+            <button type="button" data-level="easy" aria-pressed="false">Rookie</button>
+            <button type="button" data-level="medium" aria-pressed="true">Pro</button>
+            <button type="button" data-level="hard" aria-pressed="false">Legend</button>
+          </div>
+        </div>
+        <div class="field"><span>Game</span>
+          <div class="seg game-seg" role="group" aria-label="Game" data-for="ai">
+            <button type="button" data-game="eight" aria-pressed="true">8-Ball</button>
+            <button type="button" data-game="nine" aria-pressed="false">9-Ball</button>
           </div>
         </div>
         <p class="note" id="ai-level-note"></p>
@@ -514,6 +574,12 @@
       </div>
       <div class="stack" id="online-home">
         <label class="field"><span>Your name</span><input id="online-name" maxlength="16" value="Player 1" autocomplete="off"></label>
+        <div class="field"><span>Game</span>
+          <div class="seg game-seg" role="group" aria-label="Game" data-for="online">
+            <button type="button" data-game="eight" aria-pressed="true">8-Ball</button>
+            <button type="button" data-game="nine" aria-pressed="false">9-Ball</button>
+          </div>
+        </div>
         <button class="btn primary" type="button" id="online-create">Create room <small>you break first</small></button>
         <p class="online-or">or join a friend</p>
         <div class="online-join">

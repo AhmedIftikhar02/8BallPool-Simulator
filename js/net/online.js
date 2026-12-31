@@ -14,7 +14,7 @@
 // The Android build swaps this for a bundled copy (tools/build-web.sh).
 const PEERJS_SRC = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
 const ID_PREFIX = 'bps8-';
-export const PROTOCOL = 1;
+export const PROTOCOL = 2; // 2: start carries the game type (8-ball / 9-ball)
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I
 const PEER_OPTIONS = {
   debug: 0,

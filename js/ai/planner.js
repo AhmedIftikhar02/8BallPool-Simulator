@@ -3,6 +3,7 @@ import { buildTableGeometry } from '../physics/table-geometry.js';
 import { computeStrike, powerToCueSpeed } from '../physics/cue.js';
 import { STATE } from '../physics/constants.js';
 import { EightBallRules, shotRecordFromEvents, SOLIDS, STRIPES } from '../game/rules.js';
+import { NineBallRules } from '../game/nine-ball.js';
 
 /**
  * Computer opponent: chooses a shot the way a player does, then checks it on
@@ -46,7 +47,7 @@ function simWorld(params) {
 }
 
 function rulesFrom(state) {
-  const r = Object.create(EightBallRules.prototype);
+  const r = Object.create(state.type === 'nine' ? NineBallRules.prototype : EightBallRules.prototype);
   Object.assign(r, JSON.parse(JSON.stringify(state)));
   return r;
 }
@@ -57,6 +58,10 @@ function onTableSet(balls) {
 
 /** Balls the shooter may hit first. */
 function legalTargets(rules, onTable) {
+  if (rules.type === 'nine') {
+    const low = rules.lowest(onTable);
+    return low === null ? [] : [low];
+  }
   const me = rules.players[rules.current];
   if (rules.tableOpen || !me.group) return [...onTable].filter((id) => id !== 8);
   const mine = (me.group === 'solids' ? SOLIDS : STRIPES).filter((id) => onTable.has(id));
@@ -273,7 +278,7 @@ export function planShot(state, level = 'medium') {
   const balls = state.snap;
   const onTable = env.onTableBefore;
   const targets = legalTargets(rules, onTable);
-  const needsCall = !rules.tableOpen && targets.length === 1 && targets[0] === 8;
+  const needsCall = rules.type !== 'nine' && !rules.tableOpen && targets.length === 1 && targets[0] === 8;
 
   // ---- candidate shots -------------------------------------------------
   const cands = [];

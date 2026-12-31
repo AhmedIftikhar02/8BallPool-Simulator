@@ -285,6 +285,8 @@ export class Hud {
     on('btn-place', () => this.cb.onTogglePlace());
     on('btn-edit', () => this.cb.onToggleEdit());
     on('btn-camera', () => this.cb.onToggleCamera());
+    on('btn-orbit', () => this.cb.onToggleOrbit());
+    on('btn-replay', () => this.cb.onReplay());
     on('menu-practice', () => this.cb.onStartPractice());
     on('btn-drills', () => this.openDrills());
     on('pause-guide', () => this.showGuide());
@@ -300,16 +302,33 @@ export class Hud {
         this.renderDrills(t.dataset.dtab);
       })
     );
+    // ---- game type (8-ball / 9-ball), remembered across the three setups
+    const gameNotes = {
+      eight: 'WPA 8-ball. Only the 8-ball is called. Fouls give ball in hand anywhere.',
+      nine: 'WPA 9-ball. Hit the lowest ball first; pot the 9 to win. Fouls give ball in hand, three in a row lose.',
+    };
+    this.showGame = (g) => {
+      document.querySelectorAll('.game-seg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.game === g)));
+      document.querySelectorAll('.game-note').forEach((n) => (n.textContent = gameNotes[g]));
+    };
+    document.querySelectorAll('.game-seg button').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.showGame(b.dataset.game);
+        this.cb.onSettingsChange({ gameType: b.dataset.game });
+      })
+    );
+    this.selectedGame = () => document.querySelector('.game-seg button[aria-pressed="true"]')?.dataset.game || 'eight';
     on('menu-play', () => {
+      this.showGame(this.cb.getSettings().gameType || 'eight');
       $('setup').hidden = false;
       setTimeout(() => $('name-0').focus(), 50);
     });
     on('setup-close', () => ($('setup').hidden = true));
     // ---- vs computer
     const levelNotes = {
-      easy: 'Relaxed: picks simple shots and misses now and then.',
-      medium: 'Solid club player: plans its shots, sometimes leaves you a chance.',
-      hard: 'Checks dozens of shots on the real physics, uses spin for position and rarely misses.',
+      easy: 'Rookie: picks simple shots and misses now and then.',
+      medium: 'Pro: plans its shots like a solid club player, sometimes leaves you a chance.',
+      hard: 'Legend: checks dozens of shots on the real physics, uses spin for position and rarely misses.',
     };
     const showLevel = (lv) => {
       document.querySelectorAll('.ai-levels button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.level === lv)));
@@ -319,6 +338,7 @@ export class Hud {
       const s = this.cb.getSettings();
       $('ai-name').value = s.playerName || 'Player 1';
       showLevel(s.aiLevel || 'medium');
+      this.showGame(s.gameType || 'eight');
       $('ai-setup').hidden = false;
     });
     on('ai-close', () => ($('ai-setup').hidden = true));
@@ -329,20 +349,39 @@ export class Hud {
       const level = document.querySelector('.ai-levels button[aria-pressed="true"]')?.dataset.level || 'medium';
       this.cb.onSettingsChange({ aiLevel: level, playerName: name });
       $('ai-setup').hidden = true;
-      this.cb.onStartAiMatch(name, level);
+      this.cb.onStartAiMatch(name, level, this.selectedGame());
     });
     $('setup-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const n0 = $('name-0').value.trim() || 'Player 1';
       const n1 = $('name-1').value.trim() || 'Player 2';
       $('setup').hidden = true;
-      this.cb.onStartMatch([n0, n1]);
+      this.cb.onStartMatch([n0, n1], this.selectedGame());
     });
     on('go-menu', () => {
       $('gameover').hidden = true;
       this.cb.onMainMenu();
     });
     on('menu-settings', () => this.openSettings());
+    on('menu-stats', () => this.openStats());
+    on('stats-close', () => ($('stats').hidden = true));
+    on('stats-done', () => ($('stats').hidden = true));
+    on('stats-reset', () => {
+      const b = $('stats-reset');
+      if (b.dataset.armed) {
+        delete b.dataset.armed;
+        b.textContent = 'Reset stats';
+        this.cb.resetStats();
+        this.openStats();
+        return;
+      }
+      b.dataset.armed = '1';
+      b.textContent = 'Tap again to reset';
+      setTimeout(() => {
+        delete b.dataset.armed;
+        b.textContent = 'Reset stats';
+      }, 3000);
+    });
     on('pause-resume', () => this.cb.onResume());
     on('pause-settings', () => this.openSettings());
     on('pause-menu', () => {
@@ -372,6 +411,10 @@ export class Hud {
     );
   }
 
+  showReplayButton(v) {
+    $('btn-replay').hidden = !v;
+  }
+
   setPressed(id, v) {
     $(id).setAttribute('aria-pressed', String(!!v));
   }
@@ -394,7 +437,26 @@ export class Hud {
     $('hint').textContent = t || '';
   }
 
+  /** Shot result banner. kind: 'good' | 'foul' | 'info'. */
+  showResult(kind, title, detail = '', ms = 2600) {
+    const el = $('result');
+    el.className = `result glass ${kind}`;
+    $('rs-title').textContent = title;
+    $('rs-detail').textContent = detail;
+    $('toast').classList.remove('show'); // one message at a time, same spot
+    void el.offsetWidth; // restart the fade when banners follow each other
+    el.classList.add('show');
+    clearTimeout(this._resultT);
+    this._resultT = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  hideResult() {
+    clearTimeout(this._resultT);
+    $('result').classList.remove('show');
+  }
+
   toast(text, ms = 1800) {
+    if ($('result').classList.contains('show')) this.hideResult();
     const el = $('toast');
     el.textContent = text;
     el.classList.add('show');
@@ -556,14 +618,15 @@ export class Hud {
   }
 
   // ---------------------------------------------------------------- match
-  setMode(mode) {
+  setMode(mode, game = 'eight') {
     document.body.classList.toggle('body-2p', mode === '2p');
     $('scoreboard').hidden = mode !== '2p';
-    $('mode-chip').textContent = mode === '2p' ? '8-Ball' : 'Practice';
+    $('mode-chip').textContent = mode === '2p' ? (game === 'nine' ? '9-Ball' : '8-Ball') : 'Practice';
     this.setHint('');
   }
 
   updateScoreboard(rules, onTable) {
+    if (rules.type === 'nine') return this.updateNineScoreboard(rules, onTable);
     rules.players.forEach((p, i) => {
       const card = $(`p${i}`);
       card.classList.toggle('active', rules.current === i);
@@ -588,6 +651,31 @@ export class Hud {
         e.className = 'pb eight';
         e.title = '8-ball';
         wrap.append(e);
+      }
+    });
+  }
+
+  /** 9-ball: no groups. The shooter's card shows the ball to hit and what is left. */
+  updateNineScoreboard(rules, onTable) {
+    const low = rules.lowest(onTable);
+    rules.players.forEach((p, i) => {
+      const card = $(`p${i}`);
+      const active = rules.current === i;
+      card.classList.toggle('active', active);
+      card.querySelector('.p-name').textContent = p.name;
+      const fouls = (rules.fouls && rules.fouls[i]) || 0;
+      card.querySelector('.p-group').textContent = fouls === 2 ? '2 fouls' : active && low ? `On the ${low}` : '';
+      const wrap = card.querySelector('.p-balls');
+      wrap.innerHTML = '';
+      if (!active) return;
+      for (let id = 1; id <= 9; id++) {
+        const dot = document.createElement('span');
+        const color = BALL_DOT[id > 8 ? id - 8 : id];
+        dot.className = `pb${id > 8 ? ' stripe' : ''}${onTable.has(id) ? '' : ' gone'}${id === low ? ' next' : ''}`;
+        dot.style.background = color;
+        dot.style.setProperty('--c', color);
+        dot.title = `Ball ${id}${onTable.has(id) ? '' : ' (pocketed)'}`;
+        wrap.append(dot);
       }
     });
   }
@@ -641,6 +729,52 @@ export class Hud {
     const el = $('fps');
     el.hidden = text === null;
     if (text !== null) el.textContent = text;
+  }
+
+  // ---------------------------------------------------------------- stats
+  openStats() {
+    const s = this.cb.getStats();
+    const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : '–');
+    const wl = (x) => (x.played ? `${x.won}–${x.played - x.won}` : '–');
+    const levels = [['easy', 'Rookie'], ['medium', 'Pro'], ['hard', 'Legend']];
+    const aiPlayed = levels.reduce((n, [k]) => n + s.ai[k].played, 0);
+    const aiWon = levels.reduce((n, [k]) => n + s.ai[k].won, 0);
+    const played = aiPlayed + s.online.played;
+    const won = aiWon + s.online.won;
+    const body = $('stats-body');
+    body.innerHTML = '';
+    if (!played && !s.local.played && !s.shots) {
+      body.append(el('p', 'stat-empty', 'No games yet. Finish a match against the AI or online and your record shows up here.'));
+    }
+    const tiles = el('div', 'stat-tiles');
+    const tile = (value, label) => {
+      const t = el('div', 'stat-tile');
+      t.append(el('b', '', String(value)), el('span', '', label));
+      tiles.append(t);
+    };
+    tile(played + s.local.played, 'Games played');
+    tile(pct(won, played), 'Win rate');
+    tile(s.bestStreak, 'Best win streak');
+    tile(s.bestRun, 'Best run (balls)');
+    tile(s.shots ? (s.pots / s.shots).toFixed(2) : '–', 'Balls per shot');
+    tile(s.breaks ? (s.breakPots / s.breaks).toFixed(1) : '–', 'Balls per break');
+    body.append(tiles);
+    const table = el('table', 'stat-rows');
+    const row = (cells, head = false) => {
+      const tr = document.createElement('tr');
+      for (const c of cells) tr.append(el(head ? 'th' : 'td', '', c));
+      table.append(tr);
+    };
+    row(['Opponent', 'Won–lost', 'Win rate'], true);
+    for (const [k, name] of levels) row([`AI · ${name}`, wl(s.ai[k]), pct(s.ai[k].won, s.ai[k].played)]);
+    row(['Online friends', wl(s.online), pct(s.online.won, s.online.played)]);
+    row(['8-Ball', wl(s.byGame.eight), pct(s.byGame.eight.won, s.byGame.eight.played)]);
+    row(['9-Ball', wl(s.byGame.nine), pct(s.byGame.nine.won, s.byGame.nine.played)]);
+    row(['2 players, same device', `${s.local.played} played`, '']);
+    body.append(table);
+    const foot = el('p', 'note', `${s.shots} shots · ${s.fouls} fouls (${pct(s.fouls, s.shots)}) · kept on this device`);
+    body.append(foot);
+    $('stats').hidden = false;
   }
 
   // ------------------------------------------------------------- settings

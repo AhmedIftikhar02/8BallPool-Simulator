@@ -45,6 +45,28 @@ export function rackPositions(geom, rng = Math.random) {
 }
 
 /**
+ * 9-ball diamond (rows of 1-2-3-2-1): the 1-ball on the foot spot at the
+ * apex, the 9 in the centre, the other seven at random. Same small real-rack
+ * imperfections as the 8-ball rack.
+ */
+export function rack9Positions(geom, rng = Math.random) {
+  const R = geom.ballRadius;
+  const gap = 0.00015;
+  const dx = (2 * R + gap) * Math.cos(Math.PI / 6);
+  const dy = 2 * R + gap;
+  const [fx, fy] = geom.footSpot;
+  const slots = [];
+  [1, 2, 3, 2, 1].forEach((count, row) => {
+    for (let k = 0; k < count; k++) slots.push({ x: fx + row * dx, y: fy + (k - (count - 1) / 2) * dy });
+  });
+  // slot 0 = apex, slot 4 = centre of the middle row
+  const rest = shuffle([2, 3, 4, 5, 6, 7, 8], rng);
+  const ids = slots.map((_, i) => (i === 0 ? 1 : i === 4 ? 9 : rest.pop()));
+  const balls = slots.map((s, i) => ({ id: ids[i], x: s.x, y: s.y }));
+  return imperfect(balls, R, rng);
+}
+
+/**
  * Real-rack imperfections: the rack as a whole off by up to ±0.8 mm and
  * ±0.25°, every ball nudged by up to 0.35 mm, then any overlap pushed apart
  * (balls touch or leave gaps of a few tenths of a millimetre, never overlap).
