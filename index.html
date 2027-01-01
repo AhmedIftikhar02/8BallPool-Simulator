@@ -383,6 +383,49 @@
   .coach-pulse { animation: coachPulse 1.3s ease-in-out infinite; }
   @keyframes coachPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 215, 122, .0), 0 0 0 2px rgba(255, 215, 122, .9); } 50% { box-shadow: 0 0 0 10px rgba(255, 215, 122, .18), 0 0 0 2px rgba(255, 215, 122, 1); } }
   #guide .settings-foot .btn { flex: 1; }
+  /* ---- tournament ---- */
+  .tc-cups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .tc-card { display: grid; gap: 6px; align-content: start; text-align: left; padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: linear-gradient(160deg, color-mix(in srgb, var(--cup) 28%, transparent), rgba(255,255,255,.02) 70%); color: var(--text); font: inherit; cursor: pointer; }
+  .tc-card.locked { opacity: .5; cursor: default; }
+  .tc-top { display: flex; align-items: center; gap: 8px; }
+  .tc-top b { font: 700 15px/1.1 var(--display); letter-spacing: .08em; text-transform: uppercase; flex: 1; }
+  .tc-cup svg { width: 22px; height: 22px; stroke: #ffd77a; fill: none; stroke-width: 1.7; }
+  .tc-won { font: 700 12px/1 var(--display); color: #ffd77a; padding: 3px 7px; border-radius: 999px; background: rgba(255,215,122,.14); }
+  .tc-blurb { font-size: 11px; color: var(--muted); line-height: 1.35; }
+  .tc-path { font-size: 10px; color: var(--muted); letter-spacing: .04em; }
+  .tc-prize { display: flex; align-items: center; gap: 5px; font: 600 11px/1.2 var(--display); letter-spacing: .06em; color: var(--gold); }
+  .tc-prize svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+  .tc-prize .coin { width: 12px; height: 12px; }
+  .tb-next { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+  .tb-next b { font: 700 16px/1.2 var(--display); letter-spacing: .06em; text-transform: uppercase; }
+  .tb-btns { display: flex; gap: 8px; }
+  .tb-btns .btn { width: auto; padding: 10px 16px; justify-content: center; white-space: nowrap; }
+  .tb { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .tb-col { display: flex; flex-direction: column; min-width: 0; }
+  .tb-h { font: 600 9px/1 var(--display); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); text-align: center; margin-bottom: 6px; }
+  .tb-ms { flex: 1; display: flex; flex-direction: column; justify-content: space-around; gap: 6px; min-height: 196px; }
+  .tb-m { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: rgba(255,255,255,.03); }
+  .tb-m.mine { border-color: rgba(201,164,92,.6); }
+  .tb-p { display: flex; align-items: center; gap: 6px; padding: 4px 7px; font: 600 11px/1.15 var(--display); letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tb-p + .tb-p { border-top: 1px solid rgba(255,255,255,.06); }
+  .tb-p i { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+  .tb-p.you { color: var(--gold); }
+  .tb-p.win { background: rgba(201,164,92,.12); }
+  .tb-p.lose { opacity: .42; text-decoration: line-through; text-decoration-color: rgba(255,255,255,.35); }
+  .tb-p.tbd { color: var(--muted); justify-content: center; }
+  .tb-champ { display: grid; justify-items: center; gap: 4px; padding: 10px 6px; border-radius: 12px; border: 1px solid rgba(255,215,122,.5); background: rgba(255,215,122,.07); text-align: center; }
+  .tb-champ svg { width: 26px; height: 26px; stroke: #ffd77a; fill: none; stroke-width: 1.6; }
+  .tb-champ b { font: 700 12px/1.1 var(--display); letter-spacing: .06em; text-transform: uppercase; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tb-champ.you { border-color: #ffd77a; box-shadow: 0 0 18px rgba(255,215,122,.3); }
+  @media (max-height: 520px) { .tb-ms { min-height: 150px; gap: 4px; } .tb-p { padding: 3px 6px; font-size: 10px; } .tb-next { margin-bottom: 6px; } .tb-next b { font-size: 14px; } .tb-btns .btn { padding: 8px 12px; } .tc-card { padding: 9px; gap: 4px; } }
+  @media (max-width: 560px) { .tc-cups { grid-template-columns: 1fr; } .tb { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (orientation: landscape) and (max-height: 520px) {
+    .tb-next { flex-wrap: nowrap; }
+    .tb-next > div:first-child { min-width: 0; }
+    .tb-next .hd-sub { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tb-next b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  }
+  @media (max-height: 360px) { .tb-ms { min-height: 132px; gap: 3px; } .tb-p { padding: 2px 6px; } .tb-h { margin-bottom: 4px; } .tb-btns .btn { padding: 7px 10px; font-size: 13px; } }
   /* ---- profile ---- */
   #menu-profile { position: relative; }
   #menu-profile .dot-badge { position: absolute; top: -5px; right: -5px; }
@@ -448,7 +491,8 @@
   body.compact .streak-chip .mult { font-size: 15px; }
   /* ---- arcade: trick shots, speed pool, streaks, spin wheel ---- */
   body.arcade .practice-only { display: none; }
-  .home-row .arcade-btn { display: grid; justify-items: center; gap: 3px; white-space: normal; }
+  .home-row .arcade-btn { display: grid; justify-items: center; align-content: center; gap: 3px; white-space: normal; text-align: center; }
+  @media (max-width: 760px) and (orientation: landscape) { .home .home-row .arcade-btn { font-size: 12px; letter-spacing: .08em; padding-inline: 4px; } .home .home-row .arcade-btn small { font-size: 9px; } }
   .streak-chip { position: fixed; left: 50%; top: calc(var(--sat) + 100px); transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px; background: rgba(12,17,15,.9); border: 1px solid rgba(201,164,92,.5); font: 700 14px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; pointer-events: none; animation: streakIn .9s cubic-bezier(.2,1.4,.4,1) both, streakOut .4s ease-in 1.8s forwards; }
   .streak-chip .mult { color: var(--gold); font-size: 20px; }
   .streak-chip .coin { margin-left: 2px; }
@@ -679,7 +723,7 @@
   .pg-head { flex: none; }
   .pg-body { min-height: 0; display: flex; flex-direction: column; }
   .pg-body > * { flex: none; }
-  .pg-body > .pg-achs, .pg-body > .pg-items, .pg-body > .tr-grid, .pg-body > .pg-opps, .pg-body > .pf { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+  .pg-body > .pg-achs, .pg-body > .pg-items, .pg-body > .tr-grid, .pg-body > .pg-opps, .pg-body > .pf, .pg-body > .tb, .pg-body > .tc-cups { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
   .pg-achs { max-height: none; }
   .home-row { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-columns: none; }
   .overlay > * { min-width: 0; max-width: 100%; }
@@ -967,6 +1011,7 @@
           <button class="btn" id="menu-ai">Challenge the AI <small>8-ball · 9-ball</small></button>
           <button class="btn" id="menu-online">Play online <small>with a friend · room code</small></button>
           <div class="home-row">
+            <button class="btn arcade-btn" id="menu-tourney">Tournament <small id="tourney-sub">knockout · 3 matches</small></button>
             <button class="btn arcade-btn" id="menu-tricks">Trick Shots <small id="tricks-sub">20 levels</small></button>
             <button class="btn arcade-btn" id="menu-speed">Speed Pool <small id="speed-sub">2 minutes</small></button>
           </div>

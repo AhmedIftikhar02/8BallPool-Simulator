@@ -30,7 +30,13 @@ import {
   SPEED_SECONDS,
   backupStatus,
   snoozeBackupReminder,
+  cupOpen,
+  tourneyState,
+  trophies,
+  startTourney,
+  abandonTourney,
 } from '../game/progress.js';
+import { CUPS, cupById, pairs, opponentSeat, ROUNDS, ROUND_SHORT } from '../game/tournament.js';
 import { TRICKS } from '../game/tricks.js';
 
 const $ = (id) => document.getElementById(id);
@@ -76,6 +82,7 @@ export class ProgressUI {
     $('menu-speed').addEventListener('click', () => this.openSpeedIntro());
     $('menu-spin').addEventListener('click', () => this.openSpin());
     $('menu-profile').addEventListener('click', () => this.openProfile());
+    $('menu-tourney').addEventListener('click', () => this.openTournament());
     $('pg-screen').addEventListener('click', (e) => {
       const b = e.target.closest('[data-act]');
       if (b) this.act(b.dataset.act, b.dataset);
@@ -130,6 +137,27 @@ export class ProgressUI {
       this.cb.startSpeed();
     } else if (a === 'spin-go') this.spinWheel();
     else if (a === 'profile-stats') this.cb.openStats();
+    else if (a === 'tourney-cup') {
+      if (startTourney(d.id, this.cb.playerName())) this.openTournament();
+    } else if (a === 'tourney-play') {
+      this.closePop();
+      this.closeScreen();
+      this.cb.startTourneyMatch();
+    } else if (a === 'tourney-open') {
+      this.closePop();
+      this.cb.toMenu();
+      this.openTournament();
+    } else if (a === 'tourney-new') this.openCups();
+    else if (a === 'tourney-leave') {
+      if (d.armed) {
+        abandonTourney();
+        this.openTournament();
+      } else {
+        const b = document.querySelector('[data-act=tourney-leave]');
+        b.dataset.armed = '1';
+        b.textContent = 'Tap again to leave';
+      }
+    }
     else if (a === 'backup-later') {
       snoozeBackupReminder(7);
       this.closePop();
@@ -186,6 +214,9 @@ export class ProgressUI {
     const starsN = TRICKS.reduce((n, t) => n + trickState(t.id).stars, 0);
     $('tricks-sub').textContent = cleared ? `${cleared}/${TRICKS.length} · ${starsN}★` : `${TRICKS.length} levels`;
     $('speed-sub').textContent = p.speed.best ? `best ${p.speed.best} ball${p.speed.best === 1 ? '' : 's'}` : '2 minutes';
+    const ts = tourneyState();
+    const tOpp = ts && !ts.done ? opponentSeat(ts) : null;
+    $('tourney-sub').textContent = tOpp !== null ? `${cupById(ts.cup).name} · ${ROUND_SHORT[ts.round]}` : 'knockout · 3 matches';
     const bk = backupStatus();
     $('profile-badge').hidden = !bk.stale;
     $('profile-sub').textContent = bk.stale ? 'back up' : 'name · stats · backup';
@@ -410,6 +441,66 @@ export class ProgressUI {
     this.toastAchievements(res.achievements);
   }
 
+  // ----------------------------------------------------------- tournament
+  /** The current bracket, or the cups to choose from. */
+  openTournament() {
+    const st = tourneyState();
+    if (!st) return this.openCups();
+    this.openBracket(st);
+  }
+
+  openCups() {
+    const cards = CUPS.map((c) => {
+      const open = cupOpen(c.id);
+      const won = trophies(c.id);
+      const path = c.levels.map((l) => LEVEL_NAME[l]).join(' → ');
+      const need = c.unlock ? cupById(c.unlock).name : '';
+      return `<button class="tc-card ${open ? '' : 'locked'}" ${open ? `data-act="tourney-cup" data-id="${c.id}"` : 'disabled'} style="--cup:${c.color}">
+        <div class="tc-top"><span class="tc-cup">${ICON.trophy}</span><b>${esc(c.name)}</b>${won ? `<span class="tc-won">${won}×</span>` : ''}</div>
+        <span class="tc-blurb">${esc(c.blurb)}</span>
+        <span class="tc-path">AI: ${path}</span>
+        <span class="tc-prize">${open ? `<span class="coin"></span>${c.prize[3].toLocaleString()} to the champion` : `${ICON.lock} Win the ${esc(need)} to unlock`}</span>
+      </button>`;
+    }).join('');
+    this.screen(
+      'Tournament',
+      `<div class="pg-stagehead"><b>Knockout · 8 players</b><span>You play three matches: quarter-final, semi-final, final. One frame each.</span></div>
+      <div class="tc-cups">${cards}</div>`
+    );
+  }
+
+  /** Bracket: QF → SF → Final → champion, with the next match and its button. */
+  openBracket(st) {
+    const cup = cupById(st.cup);
+    const P = st.players;
+    const nameCell = (seat, r) => {
+      if (seat === undefined || seat === null) return '<div class="tb-p tbd">—</div>';
+      const w = st.winners[r];
+      const decided = w && w.length;
+      const cls = [P[seat].you ? 'you' : '', decided ? (w.includes(seat) ? 'win' : 'lose') : ''].join(' ');
+      return `<div class="tb-p ${cls}"><i style="background:${P[seat].color}"></i>${esc(P[seat].name)}</div>`;
+    };
+    const col = (r) => {
+      const known = r === 0 || (st.winners[r - 1] && st.winners[r - 1].length);
+      const list = known ? pairs(st, r) : Array.from({ length: [4, 2, 1][r] }, () => [null, null]);
+      return `<div class="tb-col"><div class="tb-h">${['Quarter-finals', 'Semi-finals', 'Final'][r]}</div><div class="tb-ms">${list.map(([a, b]) => `<div class="tb-m ${a === 0 || b === 0 ? 'mine' : ''}">${nameCell(a, r)}${nameCell(b, r)}</div>`).join('')}</div></div>`;
+    };
+    const champ = st.done ? P[st.winners[2][0]] : null;
+    const champCol = `<div class="tb-col"><div class="tb-h">Champion</div><div class="tb-ms"><div class="tb-champ ${champ && champ.you ? 'you' : ''}">${ICON.trophy}<b>${champ ? esc(champ.name) : '?'}</b></div></div></div>`;
+    const opp = opponentSeat(st);
+    let status;
+    if (opp !== null) {
+      const o = P[opp];
+      status = `<div class="tb-next"><div><div class="hd-eye">${esc(cup.name)} · next match</div><b>${ROUNDS[st.round]} vs ${esc(o.name)}</b><span class="hd-sub"> "${esc(o.nick)}" · AI ${LEVEL_NAME[cup.levels[st.round]]} · one frame</span></div>
+        <div class="tb-btns"><button class="btn ghost" data-act="tourney-leave">Leave</button><button class="btn primary" data-act="tourney-play">Play ${ROUNDS[st.round].toLowerCase()}</button></div></div>`;
+    } else {
+      const youWon = champ && champ.you;
+      status = `<div class="tb-next"><div><div class="hd-eye">${esc(cup.name)} · finished</div><b>${youWon ? 'You are the champion!' : `${esc(champ.name)} won the ${esc(cup.name)}`}</b></div>
+        <div class="tb-btns"><button class="btn primary" data-act="tourney-new">New tournament</button></div></div>`;
+    }
+    this.screen('Tournament', `${status}<div class="tb">${col(0)}${col(1)}${col(2)}${champCol}</div>`);
+  }
+
   // -------------------------------------------------------------- profile
   /** Name, level, a few headline numbers, detailed stats and the backup code. */
   openProfile(focusBackup = false) {
@@ -627,6 +718,7 @@ export class ProgressUI {
    * info: {winnerName, reason, youWon (true/false/null for local 2P), frame:{score:[a,b], raceTo, over}, summary (recordMatch result) | null, opp}
    */
   showMatchEnd(info) {
+    if (info.tourney) return this.showTourneyMatchEnd(info);
     const youWon = info.youWon;
     const frameOnly = info.frame && !info.frame.over;
     const title = frameOnly ? (youWon ? 'Frame won' : 'Frame lost') : youWon === null ? `${esc(info.winnerName)} wins` : youWon ? 'Victory' : 'Defeat';
@@ -650,6 +742,47 @@ export class ProgressUI {
     $('pg-pop').hidden = false;
     if (youWon && !frameOnly) this.confetti();
     if (info.summary) this.toastAchievements(info.summary.achievements);
+  }
+
+  /** After a tournament match: through to the next round, knocked out, or champion. */
+  showTourneyMatchEnd(info) {
+    const t = info.tourney;
+    const st = t.state;
+    const cup = cupById(st.cup);
+    const s = info.summary;
+    const opp = opponentSeat(st);
+    let title;
+    let sub;
+    if (t.place === 'champion') {
+      title = 'Champion!';
+      sub = `You won the ${cup.name}.`;
+    } else if (t.finished) {
+      title = 'Knocked out';
+      sub = `Out in the ${ROUNDS[t.round].toLowerCase()}. ${esc(st.players[st.winners[2][0]].name)} won the cup.`;
+    } else {
+      title = 'You win!';
+      sub = `Through to the ${ROUNDS[st.round].toLowerCase()} vs ${esc(st.players[opp].name)}.`;
+    }
+    let rows = s ? s.rows.map(([l, x]) => `<div class="pg-row"><span>${esc(l)}</span><b>+${x} XP</b></div>`).join('') : '';
+    let coins = s ? s.coins : 0;
+    let xp = s ? s.xp : 0;
+    if (t.prize) {
+      rows += `<div class="pg-row"><span>Tournament prize</span><b>+${t.prize.xp} XP · +${t.prize.coins} coins</b></div>`;
+      coins += t.prize.coins;
+      xp += t.prize.xp;
+    }
+    rows += `<div class="pg-row total"><span>Total</span><b>+${xp} XP · +${coins} coins</b></div>`;
+    const primary = t.finished
+      ? `<button class="btn primary" data-act="tourney-open">See bracket</button>`
+      : `<button class="btn ghost" data-act="tourney-open">Bracket</button><button class="btn primary" data-act="tourney-play">Play ${ROUNDS[st.round].toLowerCase()}</button>`;
+    const right = this.unlockLines({ levelUp: t.levelUp || (s && s.levelUp) || 0, unlocks: [...((s && s.unlocks) || []), ...(t.unlocks || [])] });
+    $('pg-pop').innerHTML = `<div class="pg-card pg-end ${right ? 'wide' : ''}">
+      <div class="pg-end-l"><div class="hd-eye">${esc(cup.name)} · ${ROUNDS[t.round]}</div><h3 class="${info.youWon ? 'gold' : ''}">${title}</h3><p class="hd-sub">${sub}</p><div class="pg-rows">${rows}</div></div>
+      ${right ? `<div class="pg-end-r">${right}</div>` : ''}
+      <div class="pg-actions"><button class="btn ghost" data-act="to-menu">Menu</button>${primary}</div></div>`;
+    $('pg-pop').hidden = false;
+    if (t.place === 'champion') this.confetti();
+    this.toastAchievements([...((s && s.achievements) || []), ...(t.achievements || [])]);
   }
 
   // ----------------------------------------------------------- effects

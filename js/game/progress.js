@@ -9,6 +9,7 @@
  */
 import { DRILLS } from './drills.js';
 import { TRICKS, trickStars } from './tricks.js';
+import { CUPS, cupById, newTournament, playRound, placeIndex } from './tournament.js';
 
 const KEY = 'pool-sim-profile-v1';
 
@@ -178,6 +179,10 @@ export const ACHIEVEMENTS = [
   { id: 'fire_3', group: 'arcade', name: 'On fire', desc: 'Pot on 3 shots in a row in a match', goal: 3, counter: 'bestStreak', coins: 50 },
   { id: 'fire_5', group: 'arcade', name: 'Blazing', desc: 'Pot on 5 shots in a row in a match', goal: 5, counter: 'bestStreak', coins: 150 },
   { id: 'kick_pot', group: 'arcade', name: 'Kick it', desc: 'Pot a ball with a kick shot in a match', coins: 80 },
+  { id: 'tourney_final', group: 'arcade', name: 'Finalist', desc: 'Reach a tournament final', coins: 60 },
+  { id: 'tourney_win', group: 'arcade', name: 'Champion', desc: 'Win a tournament', coins: 150 },
+  { id: 'tourney_masters', group: 'arcade', name: 'Master', desc: 'Win the Masters', coins: 500 },
+  { id: 'tourney_5', group: 'arcade', name: 'Trophy cabinet', desc: 'Win 5 tournaments', goal: 5, counter: 'tourneyWins', coins: 300 },
   { id: 'spin_7', group: 'arcade', name: 'Lucky seven', desc: 'Spin the wheel on 7 days', goal: 7, counter: 'spins', coins: 100 },
 ];
 
@@ -229,6 +234,7 @@ function blank() {
     spin: { last: null },
     backup: { last: null, snooze: null },
     tutorial: { done: false, offered: false },
+    tourney: { current: null, trophies: {} }, // current bracket (or null) and cups won per cup id
     daily: { streak: 0, bestStreak: 0, last: null, days: {} },
     career: { beaten: {} },
   };
@@ -247,8 +253,8 @@ function merge(base, saved) {
         else base[k] = merge(base[k], v);
       }
     } else if (base[k] === null) {
-      // nullable fields (daily.last, spin.last): keep a saved string or number
-      if (typeof v === 'string' || typeof v === 'number') base[k] = v;
+      // nullable fields (daily.last, spin.last, tourney.current): keep a saved value
+      if (typeof v === 'string' || typeof v === 'number' || (typeof v === 'object' && !Array.isArray(v))) base[k] = v;
     } else if (typeof v === typeof base[k]) base[k] = v;
   }
   return base;
@@ -362,6 +368,7 @@ function counterValue(c) {
   if (c === 'level') return levelFromXp(p.xp).level;
   if (c === 'dailyStreak') return p.daily.bestStreak;
   if (c === 'tricksCleared') return Object.values(p.tricks).filter((t) => t.stars > 0).length;
+  if (c === 'tourneyWins') return Object.values(p.tourney.trophies).reduce((n, v) => n + v, 0);
   if (c === 'trickStars') return Object.values(p.tricks).reduce((n, t) => n + (t.stars || 0), 0);
   return p.counters[c] || 0;
 }
@@ -736,6 +743,72 @@ export function recordTutorialDone() {
   const res = earn(first ? 50 : 0, first ? 100 : 0);
   return { first, ...res };
 }
+
+// ----------------------------------------------------------- tournaments
+/** A cup is open when it has no requirement or its required cup was won once. */
+export function cupOpen(cupId) {
+  const cup = cupById(cupId);
+  if (!cup) return false;
+  return !cup.unlock || (profile().tourney.trophies[cup.unlock] || 0) > 0;
+}
+
+export function tourneyState() {
+  return profile().tourney.current;
+}
+
+export function trophies(cupId) {
+  return profile().tourney.trophies[cupId] || 0;
+}
+
+/** Start a new bracket (replaces a finished one; an unfinished one must be left first). */
+export function startTourney(cupId, playerName) {
+  const p = profile();
+  if (!cupOpen(cupId)) return null;
+  const cur = p.tourney.current;
+  if (cur && !cur.done) return cur;
+  p.tourney.current = newTournament(cupId, playerName);
+  save();
+  return p.tourney.current;
+}
+
+/**
+ * The player's tournament match ended. Fills in the bracket; at the end
+ * pays the prize for the place reached. Returns playRound's result plus
+ * {prize:{coins,xp}, ...earn} when the tournament finished.
+ */
+export function recordTourneyMatch(won) {
+  const p = profile();
+  const st = p.tourney.current;
+  if (!st || st.done) return null;
+  const res = playRound(st, won);
+  if (!res.finished) {
+    const extra = res.round === 1 && won ? ['tourney_final'] : [];
+    const ach = extra.length ? checkAchievements(extra) : [];
+    save();
+    return { ...res, achievements: ach };
+  }
+  const cup = cupById(st.cup);
+  const i = placeIndex(res.place);
+  const extra = [];
+  if (i >= 2) extra.push('tourney_final');
+  if (res.place === 'champion') {
+    p.tourney.trophies[cup.id] = (p.tourney.trophies[cup.id] || 0) + 1;
+    extra.push('tourney_win');
+    if (cup.id === 'masters') extra.push('tourney_masters');
+  }
+  const earned = earn(cup.xp[i], cup.prize[i], extra);
+  return { ...res, prize: { coins: cup.prize[i], xp: cup.xp[i] }, ...earned };
+}
+
+/** Leave an unfinished tournament: counts as knocked out in the current round. */
+export function abandonTourney() {
+  const p = profile();
+  const st = p.tourney.current;
+  if (!st || st.done) return null;
+  return recordTourneyMatch(false);
+}
+
+export { CUPS };
 
 export function resetProgress() {
   P = blank();

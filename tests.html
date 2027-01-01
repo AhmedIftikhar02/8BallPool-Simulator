@@ -32,12 +32,14 @@
   import { runDrills } from './js/tests/drill-tests.js';
   import { runCalibration } from './js/tests/calibration-tests.js';
   import { runTricks } from './js/tests/trick-tests.js';
+  import { runTournament } from './js/tests/tournament-tests.js';
   const results = [
     ...runAll(),
     ...runRules().map((r) => ({ ...r, name: `Rules · ${r.name}` })),
     ...runDrills().map((r) => ({ ...r, name: `Drill · ${r.name}` })),
     ...runCalibration().map((r) => ({ ...r, name: `Calibration · ${r.name}` })),
     ...runTricks().map((r) => ({ ...r, name: `Trick · ${r.name}` })),
+    ...runTournament().map((r) => ({ ...r, name: `Tournament · ${r.name}` })),
   ];
   window.__testResults = results;
   const list = document.getElementById('list');

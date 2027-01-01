@@ -13,7 +13,8 @@ import { Vector3 } from 'three';
 import { dailyState, recordDailyTry, recordMatch, recordShotProgress, recordRunProgress, findOpponent, DAILY_TRIES, recordStreakShot, recordTrickTry, trickState, trickOpen, recordSpeedRun, SPEED_SECONDS, streakMultiplier } from './progress.js';
 import { TRICKS, judgeTrick, trickStars } from './tricks.js';
 import { TUTORIAL, AIM_TOLERANCE, BACKSPIN_TIP } from './tutorial.js';
-import { recordTutorialDone } from './progress.js';
+import { recordTutorialDone, tourneyState, recordTourneyMatch } from './progress.js';
+import { cupById, opponentSeat, ROUND_SHORT } from './tournament.js';
 
 const SLOWMO_SCALE = 0.35; // time scale of the short slow motion after a special pot
 const newTally = () => ({ pots: 0, bestRun: 0, fouls: 0, banks: 0, combos: 0 });
@@ -208,6 +209,7 @@ export class GameController {
 
   // ---------------------------------------------------------------- setup
   startPractice() {
+    this.tourney = null;
     this.leaveOnline();
     this.mode = 'practice';
     this.rules = null;
@@ -254,6 +256,7 @@ export class GameController {
       return;
     }
     if (this.career && this.career.over) return this.startCareer(this.career.opp.id);
+    if (this.tourney) return this.startTourneyMatch();
     this.startMatch(this.matchNames, nextBreaker, this.ai ? this.ai.level : null);
   }
 
@@ -999,6 +1002,15 @@ export class GameController {
       this.hud.showGameOver(winnerName, reason, () => this.rematch());
       return;
     }
+    if (this.tourney) {
+      const won = out.winner === 0;
+      const level = this.ai && this.ai.level;
+      const summary = recordMatch({ kind: 'ai', won, level, tally: this.tally, reason, game: r.type });
+      const tres = recordTourneyMatch(won);
+      if (tres && tres.finished && tres.place === 'champion') this.sound.crowd('applause', 1);
+      this.ui.showMatchEnd({ winnerName, reason, youWon: won, summary, tourney: tres });
+      return;
+    }
     if (this.career) {
       const c = this.career;
       c.frames[out.winner]++;
@@ -1316,10 +1328,28 @@ export class GameController {
     if (this.ui) this.ui.showSpeedResult(out);
   }
 
+  // ------------------------------------------------------------ tournament
+  /** The player's next match in the current bracket (single frame, 8-ball). */
+  startTourneyMatch() {
+    const st = tourneyState();
+    const seat = st ? opponentSeat(st) : null;
+    if (seat === null) return false;
+    const cup = cupById(st.cup);
+    const opp = st.players[seat];
+    this.career = null;
+    this.tourney = { cup: cup.id, round: st.round };
+    this.tally = newTally();
+    this.startMatch([st.players[0].name, opp.name], 0, cup.levels[st.round], 'eight');
+    this.tourney = { cup: cup.id, round: st.round }; // startMatch leaves it alone; set again for clarity
+    this.hud.setMatchTag(`${cup.name} · ${ROUND_SHORT[st.round]}`);
+    return true;
+  }
+
   // --------------------------------------------------------------- career
   startCareer(oppId) {
     const f = findOpponent(oppId);
     if (!f) return;
+    this.tourney = null;
     this.career = { opp: f.opp, frames: [0, 0], over: false };
     this.tally = newTally();
     this.startMatch([this.settings.playerName || 'You', f.opp.name], 0, f.opp.level, f.opp.game);

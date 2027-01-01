@@ -73,6 +73,7 @@ function start(saved = {}) {
     onReplay: () => game.toggleReplay(),
     onStartPractice: () => {
       game.career = null;
+      game.tourney = null;
       sound.unlock();
       hud.showMenu(false);
       hud.showHud(true);
@@ -82,6 +83,7 @@ function start(saved = {}) {
     },
     onStartMatch: (names, gameType = 'eight') => {
       game.career = null;
+      game.tourney = null;
       sound.unlock();
       hud.showMenu(false);
       hud.showHud(true);
@@ -91,6 +93,7 @@ function start(saved = {}) {
     },
     onStartAiMatch: (name, level, gameType = 'eight') => {
       game.career = null;
+      game.tourney = null;
       sound.unlock();
       hud.showMenu(false);
       hud.showHud(true);
@@ -103,6 +106,7 @@ function start(saved = {}) {
       game.endReplay();
       game.exitOrbit();
       game.career = null;
+      game.tourney = null;
       game.daily = null;
       hud.setWaiting(false);
       hud.closeMore();
@@ -118,6 +122,7 @@ function start(saved = {}) {
       game.trick = null;
       game.speed = null;
       game.tutorial = null;
+      game.tourney = null;
       game.coach(null);
       game.setFire(0);
       document.body.classList.remove('arcade');
@@ -281,6 +286,7 @@ function start(saved = {}) {
     startDaily: (practice) => {
       enterTable();
       game.career = null;
+      game.tourney = null;
       game.startDaily(practice);
       hud.maybeShowGuide();
     },
@@ -300,6 +306,7 @@ function start(saved = {}) {
     startTrick: (i) => {
       enterTable();
       game.career = null;
+      game.tourney = null;
       game.blocked = false;
       game.startTrick(i);
       hud.maybeShowGuide();
@@ -308,11 +315,18 @@ function start(saved = {}) {
     startTutorial: () => {
       enterTable();
       game.career = null;
+      game.tourney = null;
       game.blocked = false;
       game.startTutorial();
     },
     openAiSetup: () => document.getElementById('menu-ai').click(),
     openStats: () => hud.openStats(),
+    startTourneyMatch: () => {
+      enterTable();
+      game.blocked = false;
+      game.startTourneyMatch();
+      hud.maybeShowGuide();
+    },
     renderBackup: (el) => hud.renderBackup(el),
     setPlayerName: (name) => {
       Object.assign(settings, { playerName: name });
@@ -322,6 +336,7 @@ function start(saved = {}) {
     startSpeed: () => {
       enterTable();
       game.career = null;
+      game.tourney = null;
       game.blocked = false;
       game.startSpeed();
       hud.maybeShowGuide();
@@ -369,6 +384,7 @@ function start(saved = {}) {
     },
     enterGame: () => {
       game.career = null;
+      game.tourney = null;
       hud.showMenu(false);
       hud.showHud(true);
       rig.setMode(game.overview ? 'overview' : 'aim');
