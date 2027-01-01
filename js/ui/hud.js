@@ -576,6 +576,7 @@ export class Hud {
     $('db-name').textContent = prep.drill.name;
     $('db-var').textContent = prep.label;
     $('db-next').hidden = false;
+    $('db-reset').hidden = false;
     const s = stat || { attempts: 0, made: 0, streak: 0, best: 0 };
     const pct = s.attempts ? ` (${Math.round((s.made / s.attempts) * 100)}%)` : '';
     $('db-stats').textContent = `${s.made}/${s.attempts} made${pct} · streak ${s.streak} · best ${s.best}`;
@@ -585,10 +586,21 @@ export class Hud {
   /** The drill bar during the daily challenge: no next-variation button. */
   setDailyBar(name, text) {
     $('drillbar').hidden = false;
+    $('db-reset').hidden = false;
     $('db-name').textContent = name;
     $('db-var').textContent = '';
     $('db-stats').textContent = text;
     $('db-next').hidden = true;
+  }
+
+  /** The drill bar for Trick Shots and Speed Pool. next: show the next-level button. */
+  setArcadeBar(name, text, next) {
+    $('drillbar').hidden = false;
+    $('db-name').textContent = name;
+    $('db-var').textContent = '';
+    $('db-stats').textContent = text;
+    $('db-next').hidden = !next;
+    $('db-reset').hidden = !!this.cb.isSpeed && this.cb.isSpeed();
   }
 
   openDrills(tab = 'drills') {

@@ -10,7 +10,8 @@ import { DRILLS, prepareVariation, judgeDrill, drillKey } from './drills.js';
 import { statFor, recordAttempt, saveSetup } from './practice-store.js';
 import { AiClient } from '../ai/ai-player.js';
 import { Vector3 } from 'three';
-import { dailyState, recordDailyTry, recordMatch, recordShotProgress, recordRunProgress, findOpponent, DAILY_TRIES } from './progress.js';
+import { dailyState, recordDailyTry, recordMatch, recordShotProgress, recordRunProgress, findOpponent, DAILY_TRIES, recordStreakShot, recordTrickTry, trickState, trickOpen, recordSpeedRun, SPEED_SECONDS, streakMultiplier } from './progress.js';
+import { TRICKS, judgeTrick, trickStars } from './tricks.js';
 
 const SLOWMO_SCALE = 0.35; // time scale of the short slow motion after a special pot
 const newTally = () => ({ pots: 0, bestRun: 0, fouls: 0, banks: 0, combos: 0 });
@@ -19,6 +20,11 @@ const newTally = () => ({ pots: 0, bestRun: 0, fouls: 0, banks: 0, combos: 0 });
 function specialPots(log, firstHit) {
   let banks = 0;
   let combos = 0;
+  // kick: the cue ball touched a cushion before it hit any ball
+  const firstBall = log.find((e) => e.type === 'ball' && (e.a === 0 || e.b === 0));
+  const kicked = !!firstBall && log.some((e) => e.type === 'cushion' && e.a === 0 && e.time < firstBall.time);
+  const potted = log.some((e) => e.type === 'pocket' && e.a !== 0);
+  const kicks = kicked && potted ? 1 : 0;
   const cushioned = new Set();
   for (const e of log) {
     if (e.type === 'cushion' && e.a !== 0) cushioned.add(e.a);
@@ -27,7 +33,7 @@ function specialPots(log, firstHit) {
       else if (firstHit !== null && firstHit !== undefined && e.a !== firstHit) combos++;
     }
   }
-  return { banks, combos };
+  return { banks, combos, kicks };
 }
 
 const DEG = Math.PI / 180;
@@ -139,12 +145,15 @@ export class GameController {
   }
 
   resetDrill() {
+    if (this.trick) return this.resetTrick();
+    if (this.speed) return;
     if (!this.drill || this.phase === 'stroke') return;
     this.loadLayout(this.drill.layout.cue, this.drill.layout.balls);
     this.hud.setHint(this.drill.drill.tip);
   }
 
   nextVariation(step = 1) {
+    if (this.trick) return this.nextTrick(step);
     if (!this.drill || this.daily) return;
     const n = this.drill.drill.variations.length;
     this.startDrill(this.drill.drill.id, (this.drill.vIndex + step + n) % n);
@@ -159,6 +168,10 @@ export class GameController {
   clearDrill() {
     this.drill = null;
     this.daily = null;
+    this.trick = null;
+    this.speed = null;
+    this.setFire(0);
+    document.body.classList.remove('arcade');
     this.drillVisual && this.drillVisual(null);
     this.hud.showDrillBar(null);
   }
@@ -411,6 +424,7 @@ export class GameController {
   }
 
   strike() {
+    if (this.speed) this.speed.started = true;
     const p = this.preShot;
     const shot = {
       heading: p.heading,
@@ -435,6 +449,7 @@ export class GameController {
 
   undo() {
     if (this.mode !== 'practice' || !this.preShot || this.phase === 'stroke' || this.phase === 'replay') return;
+    if (this.trick || this.speed) return;
     this.world.restore(this.preShot.snap);
     this.heading = this.preShot.heading;
     // "Repeat shot" brings back the exact cue settings of that shot.
@@ -474,6 +489,7 @@ export class GameController {
 
   toggleTool(tool) {
     if (this.phase !== 'aim' || this.blocked || this.inputLocked) return;
+    if (this.trick || (this.speed && tool === 'edit')) return; // the layout is the challenge
     if (this.mode === '2p' && (tool === 'edit' || !this.rules.ballInHand)) return;
     this.setTool(this.tool === tool ? null : tool);
   }
@@ -481,6 +497,8 @@ export class GameController {
   pickBall([x, y]) {
     if (this.phase !== 'aim' || this.blocked || this.inputLocked) return null;
     if (this.pickPocket([x, y])) return null;
+    if (this.trick) return null;
+    if (this.speed && this.tool !== 'place') return null;
     // In a match, the cue ball can always be grabbed while ball in hand.
     if (this.rules && this.rules.ballInHand && !this.tool) this.setTool('place');
     if (!this.tool) return null;
@@ -587,6 +605,7 @@ export class GameController {
       this._waiting = waiting;
       this.hud.setWaiting(waiting);
     }
+    if (this.speed) this.updateSpeed(dt);
     if (this.grab && this.dragFocus) this.moveBallToward(this.grab.id, this.grab.tx, this.grab.ty, 1 - Math.exp(-dt * 28));
     if (this.phase === 'rolling' || (this.stroke && this.stroke.struck)) {
       let scale = 1;
@@ -767,6 +786,14 @@ export class GameController {
       this.judgeShot();
       return;
     }
+    if (this.trick) {
+      this.judgeTrickShot();
+      return;
+    }
+    if (this.speed) {
+      this.judgeSpeedShot();
+      return;
+    }
     if (this.drill) {
       this.judgeDrillShot();
       return;
@@ -801,18 +828,27 @@ export class GameController {
       if (out.foul) t.fouls++;
       else {
         t.pots += pots;
-        const sp = wasBreak ? { banks: 0, combos: 0 } : specialPots(this.shotLog, rec.firstHit);
+        const sp = wasBreak ? { banks: 0, combos: 0, kicks: 0 } : specialPots(this.shotLog, rec.firstHit);
         t.banks += sp.banks;
         t.combos += sp.combos;
         this.toastAch(recordShotProgress({ pots, ...sp }));
+        if (pots > 0) {
+          this._streak = (this._streak || 0) + 1;
+          const counted = !!(this.ai || this.net);
+          const res = recordStreakShot({ streak: this._streak, pots, ...sp, counted });
+          this.showStreak(this._streak, res.coins);
+          this.toastAch(res.achievements);
+        } else this.endStreak();
       }
+      if (out.foul) this.endStreak();
       if (!out.continueTurn || out.gameOver) {
         recordRun(this._run);
         t.bestRun = Math.max(t.bestRun, this._run);
         this.toastAch(recordRunProgress(this._run));
         this._run = 0;
+        this.endStreak();
       }
-    }
+    } else this.endStreak();
     if (this.net) {
       this.net.seq++;
       this.net.link.send({ t: 'result', seq: this.net.seq, snap: this.world.snapshot(), rules: plainRules(r), out });
@@ -1009,6 +1045,173 @@ export class GameController {
     if (this.ui) this.ui.showDailyResult(out, this.daily.name);
   }
 
+  // --------------------------------------------------------------- streaks
+  /** Potting shots in a row: x2, x3 and "On fire" from the third. */
+  showStreak(streak, coins) {
+    if (streak < 2) return;
+    const mult = streakMultiplier(streak);
+    if (this.ui) this.ui.streak(streak, mult, coins);
+    this.sound.chime(streak >= 3 ? 'fire' : 'streak');
+    if (streak === 3) this.sound.crowd('applause', 0.5);
+    if (this.haptics) this.haptics.pattern(streak >= 3 ? ['heavy', 90, 'medium', 90, 'heavy'] : ['medium', 80, 'medium']);
+    this.setFire(streak);
+  }
+
+  endStreak() {
+    this._streak = 0;
+    this.setFire(0);
+  }
+
+  setFire(streak) {
+    document.body.classList.toggle('on-fire', streak >= 3);
+  }
+
+  // ----------------------------------------------------------- trick shots
+  startTrick(index) {
+    const level = TRICKS[index];
+    if (!level || !trickOpen(index)) return false;
+    this.startPractice();
+    document.body.classList.add('arcade');
+    document.getElementById('mode-chip').textContent = 'Trick shots';
+    this.trick = { index, level, runTries: 0, layout: level.layout(this.geom) };
+    this.loadLayout(this.trick.layout.cue, this.trick.layout.balls);
+    this.showTrickBar();
+    this.hud.setHint(level.desc);
+    return true;
+  }
+
+  showTrickBar() {
+    const t = this.trick;
+    const st = trickState(t.level.id);
+    const now = trickStars(t.runTries + 1);
+    const best = st.stars ? ` · best ${'★'.repeat(st.stars)}` : '';
+    const next = t.index + 1 < TRICKS.length && trickOpen(t.index + 1);
+    this.hud.setArcadeBar(`Trick ${t.index + 1} · ${t.level.name}`, `Try ${t.runTries + 1} · make it now for ${'★'.repeat(now)}${best}`, next);
+  }
+
+  resetTrick() {
+    if (!this.trick || this.phase === 'stroke' || this.phase === 'rolling') return;
+    this.loadLayout(this.trick.layout.cue, this.trick.layout.balls);
+    this.hud.setHint(this.trick.level.desc);
+    this.showTrickBar();
+  }
+
+  nextTrick(step = 1) {
+    const i = this.trick.index + step;
+    if (i < 0 || i >= TRICKS.length || !trickOpen(i)) return;
+    this.startTrick(i);
+  }
+
+  judgeTrickShot() {
+    const t = this.trick;
+    const res = judgeTrick(t.level, this.shotLog, this.world);
+    t.runTries++;
+    const out = recordTrickTry(t.level.id, res.success, t.runTries);
+    if (!res.success) {
+      this.sound.chime('fail');
+      this.hud.toast(res.reason, 1800);
+      const token = (this._trickToken = (this._trickToken || 0) + 1);
+      setTimeout(() => {
+        if (token !== this._trickToken || !this.trick || this.phase !== 'aim') return;
+        this.resetTrick();
+      }, 1500);
+      this.showTrickBar();
+      return;
+    }
+    for (let k = 0; k < out.stars; k++) setTimeout(() => this.sound.chime('star', k + 1), 250 + k * 220);
+    if (out.stars === 3) this.sound.crowd('applause', 0.7);
+    else this.sound.crowd('ooh', 0.6);
+    const hasNext = t.index + 1 < TRICKS.length;
+    if (this.ui) this.ui.showTrickResult(out, t.level, t.index, hasNext);
+    t.runTries = 0;
+    this.showTrickBar();
+  }
+
+  // ------------------------------------------------------------ speed pool
+  startSpeed() {
+    this.startPractice();
+    document.body.classList.add('arcade');
+    document.getElementById('mode-chip').textContent = 'Speed pool';
+    this.speed = { left: SPEED_SECONDS, score: 0, started: false, timeUp: false, over: false, streak: 0, lastSec: -1 };
+    this.showSpeedBar();
+    this.hud.setHint('Break! The clock starts with your first shot.');
+  }
+
+  showSpeedBar() {
+    const sp = this.speed;
+    const s = Math.max(0, Math.ceil(sp.left));
+    const clock = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    const best = this.ui && this.ui.speedBest ? this.ui.speedBest() : 0;
+    this.hud.setArcadeBar(`Speed Pool · ${clock}`, `${sp.score} ball${sp.score === 1 ? '' : 's'}${best ? ` · best ${best}` : ''}${sp.started ? '' : ' · clock starts on your first shot'}`, false);
+  }
+
+  updateSpeed(dt) {
+    const sp = this.speed;
+    if (sp.over || !sp.started || this.blocked || this.phase === 'menu') return;
+    sp.left -= dt;
+    const sec = Math.ceil(Math.max(0, sp.left));
+    if (sec !== sp.lastSec) {
+      sp.lastSec = sec;
+      if (sec <= 10 && sec > 0) this.sound.chime('tick');
+      this.showSpeedBar();
+    }
+    if (sp.left <= 0 && !sp.timeUp) {
+      sp.timeUp = true;
+      if (this.phase === 'aim') this.finishSpeed();
+      else this.hud.toast('Time! Last shot still counts', 1600);
+    }
+  }
+
+  judgeSpeedShot() {
+    const sp = this.speed;
+    const pots = this.shotLog.filter((e) => e.type === 'pocket' && e.a !== 0).length;
+    sp.score += pots;
+    if (pots > 0) {
+      sp.streak++;
+      if (sp.streak >= 2) this.showStreak(sp.streak, 0);
+      this.sound.chime('coin');
+    } else {
+      sp.streak = 0;
+      this.setFire(0);
+    }
+    const cb = this.cueBall;
+    if (cb.state === STATE.POCKETED) {
+      sp.left = Math.max(0, sp.left - 5);
+      const c = cueBallStart(this.geom);
+      let y = c.y;
+      for (let k = 0; k < 40 && !this.world.isFreeSpot(c.x, y, 0); k++) y += (k % 2 ? 1 : -1) * k * 0.03;
+      cb.place(c.x, y, this.R);
+      this.setTool('place');
+      this.hud.toast('Scratch · −5 s · cue ball in hand', 1800);
+      sp.streak = 0;
+      this.setFire(0);
+    }
+    const left = this.world.balls.filter((b) => b.id !== 0 && b.onTable).length;
+    if (left === 0 && !sp.timeUp) {
+      sp.left += 15;
+      this.hud.toast('Table cleared! +15 s', 1800);
+      this.sound.crowd('applause', 0.6);
+      const keep = this.speed;
+      this.rerack();
+      this.speed = keep;
+    }
+    this.showSpeedBar();
+    if (sp.timeUp || sp.left <= 0) this.finishSpeed();
+  }
+
+  finishSpeed() {
+    const sp = this.speed;
+    if (!sp || sp.over) return;
+    sp.over = true;
+    sp.left = 0;
+    this.setFire(0);
+    this.showSpeedBar();
+    this.blocked = true;
+    const out = recordSpeedRun(sp.score);
+    if (out.newBest) this.sound.crowd('applause', 0.8);
+    if (this.ui) this.ui.showSpeedResult(out);
+  }
+
   // --------------------------------------------------------------- career
   startCareer(oppId) {
     const f = findOpponent(oppId);
@@ -1036,7 +1239,9 @@ export class GameController {
     const cushioned = this.shotLog.some((x) => x.type === 'cushion' && x.a === e.a && x.time <= e.time);
     const first = this.shotLog.find((x) => x.type === 'ball' && (x.a === 0 || x.b === 0));
     const firstHit = first ? (first.a === 0 ? first.b : first.a) : null;
-    if (cushioned) label = 'Bank shot!';
+    const cueCushion = first && this.shotLog.some((x) => x.type === 'cushion' && x.a === 0 && x.time < first.time);
+    if (cueCushion) label = 'Kick shot!';
+    else if (cushioned) label = 'Bank shot!';
     else if (firstHit !== null && firstHit !== e.a) label = 'Combo!';
     else if (this._potsThisShot === 2) label = 'Double!';
     if (!label) return;

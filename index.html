@@ -378,6 +378,36 @@
   .btn[disabled] { opacity: .45; cursor: not-allowed; }
   .btn.ghost { background: transparent; }
   a.btn { color: var(--text); text-decoration: none; box-sizing: border-box; }
+
+  /* ---- arcade: trick shots, speed pool, streaks, spin wheel ---- */
+  body.arcade .practice-only { display: none; }
+  .home-row .arcade-btn { display: grid; justify-items: center; gap: 3px; white-space: normal; }
+  .streak-chip { position: fixed; left: 50%; top: calc(var(--sat) + 100px); transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px; background: rgba(12,17,15,.9); border: 1px solid rgba(201,164,92,.5); font: 700 14px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; pointer-events: none; animation: streakIn .9s cubic-bezier(.2,1.4,.4,1) both, streakOut .4s ease-in 1.8s forwards; }
+  .streak-chip .mult { color: var(--gold); font-size: 20px; }
+  .streak-chip .coin { margin-left: 2px; }
+  .streak-chip.fire { border-color: #ff7a2e; box-shadow: 0 0 24px rgba(255,110,40,.55); }
+  .streak-chip.fire .mult { color: #ff9a4a; }
+  @keyframes streakIn { from { opacity: 0; transform: translate(-50%, 14px) scale(.6); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+  @keyframes streakOut { to { opacity: 0; transform: translate(-50%, -10px) scale(.95); } }
+  .fire-edge { position: fixed; inset: 0; z-index: 5; pointer-events: none; opacity: 0; transition: opacity .6s; box-shadow: inset 0 0 60px 8px rgba(255,100,30,.45), inset 0 -40px 80px -20px rgba(255,160,40,.35); animation: fireFlicker 1.2s ease-in-out infinite alternate; }
+  body.on-fire .fire-edge { opacity: 1; }
+  @keyframes fireFlicker { from { filter: brightness(.85); } to { filter: brightness(1.25); } }
+  .fire-badge { position: fixed; top: calc(var(--sat) + 64px); right: 50%; transform: translateX(50%); z-index: 6; display: none; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: linear-gradient(90deg, #ff5a1f, #ffae3d); color: #1b0d03; font: 800 12px/1 var(--display); letter-spacing: .14em; text-transform: uppercase; box-shadow: 0 0 18px rgba(255,110,40,.6); }
+  body.on-fire .fire-badge { display: flex; }
+  .tr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+  .tr-card { display: grid; gap: 5px; justify-items: start; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,.035); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  .tr-card .tr-n { font: 700 20px/1 var(--display); color: var(--gold); }
+  .tr-card b { font: 600 11px/1.1 var(--display); letter-spacing: .08em; text-transform: uppercase; }
+  .tr-card .stars svg { width: 14px; height: 14px; }
+  .tr-card .tr-n svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; }
+  .tr-card.locked { opacity: .45; cursor: default; }
+  .tr-card.locked .tr-n { color: var(--muted); }
+  .tr-card.cur { border-color: var(--gold); box-shadow: inset 0 0 0 1px rgba(201,164,92,.35); }
+  .wheel-wrap { position: relative; width: min(300px, 70vw, 60vh); aspect-ratio: 1; margin: 10px auto 4px; }
+  .wheel-wrap svg.wheel { width: 100%; height: 100%; transition: transform 4.6s cubic-bezier(.12,.75,.12,1); filter: drop-shadow(0 10px 24px rgba(0,0,0,.5)); }
+  .wheel-wrap .pin { position: absolute; left: 50%; top: -6px; transform: translateX(-50%); width: 0; height: 0; border-left: 12px solid transparent; border-right: 12px solid transparent; border-top: 22px solid var(--gold); filter: drop-shadow(0 2px 3px rgba(0,0,0,.6)); z-index: 2; }
+  .wheel-wrap .hub { position: absolute; left: 50%; top: 50%; width: 18%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle at 35% 30%, #f1dca6, #b48d45); box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+  .speed-big { font: 700 44px/1 var(--display); color: var(--gold); margin: 6px 0; }
   .menu-foot { margin-top: 18px; color: var(--muted); font-size: 12px; }
   .menu-foot a { color: var(--gold); text-decoration: none; }
 
@@ -591,6 +621,8 @@
       <span class="sb-vs" aria-hidden="true">VS</span>
       <div class="player glass" id="p1"><div class="p-head"><span class="p-turn" aria-hidden="true"></span><span class="p-name"></span><span class="p-group"></span></div><div class="p-balls"></div></div>
     </div>
+    <div class="fire-edge" aria-hidden="true"></div>
+    <div class="fire-badge" aria-hidden="true">🔥 On fire</div>
     <div class="drillbar glass" id="drillbar" hidden>
       <div class="db-text">
         <div class="db-title"><span id="db-name"></span> <span class="db-var" id="db-var"></span></div>
@@ -704,6 +736,10 @@
           <button class="btn" id="menu-ai">Challenge the AI <small>8-ball · 9-ball</small></button>
           <button class="btn" id="menu-online">Play online <small>with a friend · room code</small></button>
           <div class="home-row">
+            <button class="btn arcade-btn" id="menu-tricks">Trick Shots <small id="tricks-sub">20 levels</small></button>
+            <button class="btn arcade-btn" id="menu-speed">Speed Pool <small id="speed-sub">2 minutes</small></button>
+          </div>
+          <div class="home-row">
             <button class="btn" id="menu-play">2 Players</button>
             <button class="btn" id="menu-practice">Practice</button>
             <button class="btn" id="menu-stats">Stats</button>
@@ -711,6 +747,7 @@
           <div class="home-row">
             <button class="tile" id="menu-achievements"><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7M10 17h4"/></svg><b>Achievements</b><small id="ach-sub">0 / 0</small></button>
             <button class="tile" id="menu-locker"><svg viewBox="0 0 24 24"><path d="M4 20 18 6M17 4l3 3M5.5 16.5l2 2"/></svg><b>Locker</b><small id="locker-sub">cloth · cues</small><span class="dot-badge" id="locker-badge" hidden></span></button>
+            <button class="tile" id="menu-spin"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16M6.3 6.3l11.4 11.4M17.7 6.3 6.3 17.7"/></svg><b>Daily spin</b><small id="spin-sub">free spin</small><span class="dot-badge" id="spin-badge" hidden>1</span></button>
             <a class="tile" id="menu-app" href="https://github.com/AhmedIftikhar02/8BallPool-Simulator/releases/latest/download/8BallPool-Simulator.apk" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg><b>Get the app</b><small>Android</small></a>
           </div>
           <p class="menu-foot"><a href="tests.html" target="_blank" rel="noopener">Physics validation checks</a></p>

@@ -8,6 +8,7 @@
  * earned, so the HUD can show it.
  */
 import { DRILLS } from './drills.js';
+import { TRICKS, trickStars } from './tricks.js';
 
 const KEY = 'pool-sim-profile-v1';
 
@@ -168,6 +169,16 @@ export const ACHIEVEMENTS = [
   { id: 'level_5', group: 'career', name: 'Getting good', desc: 'Reach level 5', goal: 5, counter: 'level', coins: 80 },
   { id: 'level_10', group: 'career', name: 'Seasoned', desc: 'Reach level 10', goal: 10, counter: 'level', coins: 200 },
   { id: 'level_20', group: 'career', name: 'Veteran', desc: 'Reach level 20', goal: 20, counter: 'level', coins: 500 },
+  { id: 'trick_1', group: 'arcade', name: 'Trickster', desc: 'Clear a trick shot', goal: 1, counter: 'tricksCleared', coins: 30 },
+  { id: 'trick_10', group: 'arcade', name: 'Showman', desc: 'Clear 10 trick shots', goal: 10, counter: 'tricksCleared', coins: 150 },
+  { id: 'trick_all', group: 'arcade', name: 'Magician', desc: 'Clear all 20 trick shots', goal: 20, counter: 'tricksCleared', coins: 400 },
+  { id: 'trick_stars', group: 'arcade', name: 'Star collector', desc: 'Collect 45 trick-shot stars', goal: 45, counter: 'trickStars', coins: 300 },
+  { id: 'speed_10', group: 'arcade', name: 'Quick hands', desc: 'Pot 10 balls in Speed Pool', goal: 10, counter: 'speedBest', coins: 60 },
+  { id: 'speed_20', group: 'arcade', name: 'Speed demon', desc: 'Pot 20 balls in Speed Pool', goal: 20, counter: 'speedBest', coins: 200 },
+  { id: 'fire_3', group: 'arcade', name: 'On fire', desc: 'Pot on 3 shots in a row in a match', goal: 3, counter: 'bestStreak', coins: 50 },
+  { id: 'fire_5', group: 'arcade', name: 'Blazing', desc: 'Pot on 5 shots in a row in a match', goal: 5, counter: 'bestStreak', coins: 150 },
+  { id: 'kick_pot', group: 'arcade', name: 'Kick it', desc: 'Pot a ball with a kick shot in a match', coins: 80 },
+  { id: 'spin_7', group: 'arcade', name: 'Lucky seven', desc: 'Spin the wheel on 7 days', goal: 7, counter: 'spins', coins: 100 },
 ];
 
 // ------------------------------------------------------------------- daily
@@ -212,7 +223,10 @@ function blank() {
     equipped: { cloth: 'green', cue: 'classic', wood: 'walnut' },
     seen: { cloth: ['green'], cue: ['classic'], wood: ['walnut'] }, // to badge new items
     ach: {},
-    counters: { matches: 0, wins: 0, winStreak: 0, bestRun: 0, banks: 0, combos: 0, pots: 0 },
+    counters: { matches: 0, wins: 0, winStreak: 0, bestRun: 0, banks: 0, combos: 0, pots: 0, bestStreak: 0, speedBest: 0, spins: 0 },
+    tricks: {}, // level id → {stars, tries (attempts so far), best}
+    speed: { best: 0, plays: 0 },
+    spin: { last: null },
     daily: { streak: 0, bestStreak: 0, last: null, days: {} },
     career: { beaten: {} },
   };
@@ -230,6 +244,9 @@ function merge(base, saved) {
         if (Object.keys(base[k]).length === 0) base[k] = { ...v };
         else base[k] = merge(base[k], v);
       }
+    } else if (base[k] === null) {
+      // nullable fields (daily.last, spin.last): keep a saved string or number
+      if (typeof v === 'string' || typeof v === 'number') base[k] = v;
     } else if (typeof v === typeof base[k]) base[k] = v;
   }
   return base;
@@ -342,6 +359,8 @@ function counterValue(c) {
   const p = profile();
   if (c === 'level') return levelFromXp(p.xp).level;
   if (c === 'dailyStreak') return p.daily.bestStreak;
+  if (c === 'tricksCleared') return Object.values(p.tricks).filter((t) => t.stars > 0).length;
+  if (c === 'trickStars') return Object.values(p.tricks).reduce((n, t) => n + (t.stars || 0), 0);
   return p.counters[c] || 0;
 }
 
@@ -536,6 +555,129 @@ export function recordDailyTry(success, key = todayKey()) {
   if (stars === 3) extra.push('daily_perfect');
   const res = earn(xp, coins, extra);
   return { stars, tries: day.tries, streak: p.daily.streak, ...res };
+}
+
+// ------------------------------------------------------------ streaks
+/**
+ * A potting shot in a match kept the streak alive. streak: potting shots in
+ * a row this turn (1 = first). Returns the bonus (coins only when counted:
+ * against the AI, online or in the career) and anything that unlocked.
+ * kinds: {banks, combos, kicks} of this shot.
+ */
+export function streakMultiplier(streak) {
+  return streak >= 3 ? 3 : streak === 2 ? 2 : 1;
+}
+
+export function recordStreakShot({ streak, pots, banks = 0, combos = 0, kicks = 0, counted }) {
+  const p = profile();
+  if (streak > p.counters.bestStreak) p.counters.bestStreak = streak;
+  const mult = streakMultiplier(streak);
+  const base = pots * 2 + banks * 5 + combos * 5 + kicks * 8;
+  const coins = counted ? base * mult : 0;
+  const xp = counted ? Math.round(base * mult * 0.5) : 0;
+  const extra = kicks ? ['kick_pot'] : [];
+  const res = earn(xp, coins, extra);
+  return { mult, ...res };
+}
+
+// ------------------------------------------------------------- tricks
+export function trickState(id) {
+  const p = profile();
+  return p.tricks[id] || { stars: 0, tries: 0 };
+}
+
+/** Level index is open when it is the first or the one before has a star. */
+export function trickOpen(index) {
+  if (index <= 0) return true;
+  return trickState(TRICKS[index - 1].id).stars > 0;
+}
+
+/**
+ * One trick attempt. Stars come from the tries of the current run (reset
+ * when the level is opened again): 1 try ★★★, 2–3 ★★, more ★.
+ * New stars earn coins and XP; returns {stars, newStars, ...earn} on success, null on a miss.
+ */
+export function recordTrickTry(id, success, runTries) {
+  const p = profile();
+  const t = p.tricks[id] || { stars: 0, tries: 0 };
+  t.tries++;
+  p.tricks[id] = t;
+  if (!success) {
+    save();
+    return null;
+  }
+  const stars = trickStars(runTries);
+  const newStars = Math.max(0, stars - t.stars);
+  const first = t.stars === 0;
+  t.stars = Math.max(t.stars, stars);
+  const coins = newStars * 15 + (first ? 10 : 0);
+  const xp = newStars * 12 + (first ? 10 : 0);
+  const res = earn(xp, coins);
+  return { stars, newStars, first, ...res };
+}
+
+// -------------------------------------------------------------- speed
+export const SPEED_SECONDS = 120;
+
+/** A finished Speed Pool run: score = balls potted. */
+export function recordSpeedRun(score) {
+  const p = profile();
+  const best = p.speed.best;
+  p.speed.plays++;
+  if (score > best) p.speed.best = score;
+  p.counters.speedBest = p.speed.best;
+  const res = earn(score * 4, score * 3);
+  return { score, best: p.speed.best, newBest: score > best && score > 0, ...res };
+}
+
+// --------------------------------------------------------- spin wheel
+// weight: relative chance. kind: coins | xp | item
+export const WHEEL = [
+  { label: '25', kind: 'coins', n: 25, weight: 24, color: '#1c6b47' },
+  { label: '50', kind: 'coins', n: 50, weight: 20, color: '#7a1f2b' },
+  { label: '+80 XP', kind: 'xp', n: 80, weight: 16, color: '#1d4f8f' },
+  { label: '100', kind: 'coins', n: 100, weight: 14, color: '#5a3b8a' },
+  { label: '75', kind: 'coins', n: 75, weight: 12, color: '#2f6f6a' },
+  { label: '250', kind: 'coins', n: 250, weight: 6, color: '#b8862f' },
+  { label: 'Mystery', kind: 'item', n: 0, weight: 5, color: '#1b1b1d' },
+  { label: '500', kind: 'coins', n: 500, weight: 3, color: '#8a2c3a' },
+];
+
+export function spinState(key = todayKey()) {
+  const p = profile();
+  return { ready: p.spin.last !== key };
+}
+
+/**
+ * Today's free spin. rnd: 0..1 (injectable for tests). Returns the segment
+ * index and the reward; a Mystery prize is a Locker item you do not own yet
+ * (coins if you own them all).
+ */
+export function doSpin(rnd = Math.random(), key = todayKey()) {
+  const p = profile();
+  if (p.spin.last === key) return null;
+  const total = WHEEL.reduce((n, w) => n + w.weight, 0);
+  let x = rnd * total;
+  let index = 0;
+  while (index < WHEEL.length - 1 && x >= WHEEL[index].weight) x -= WHEEL[index++].weight;
+  const seg = WHEEL[index];
+  p.spin.last = key;
+  p.counters.spins++;
+  let item = null;
+  let coins = 0;
+  let xp = 0;
+  if (seg.kind === 'coins') coins = seg.n;
+  else if (seg.kind === 'xp') xp = seg.n;
+  else {
+    const pool = [];
+    for (const kind of Object.keys(LOCKER)) for (const it of LOCKER[kind]) if (!p.owned[kind].includes(it.id)) pool.push({ kind, item: it });
+    if (pool.length) {
+      item = pool[Math.floor(Math.random() * pool.length)];
+      p.owned[item.kind].push(item.item.id);
+    } else coins = 300;
+  }
+  const res = earn(xp, coins);
+  return { index, seg, item, ...res };
 }
 
 export function resetProgress() {

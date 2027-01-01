@@ -22,7 +22,14 @@ import {
   DAILY_TRIES,
   careerStagesCleared,
   findOpponent,
+  trickState,
+  trickOpen,
+  spinState,
+  doSpin,
+  WHEEL,
+  SPEED_SECONDS,
 } from '../game/progress.js';
+import { TRICKS } from '../game/tricks.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -63,6 +70,9 @@ export class ProgressUI {
     $('menu-career').addEventListener('click', () => this.openCareer());
     $('menu-achievements').addEventListener('click', () => this.openAchievements());
     $('menu-locker').addEventListener('click', () => this.openLocker('cloth'));
+    $('menu-tricks').addEventListener('click', () => this.openTricks());
+    $('menu-speed').addEventListener('click', () => this.openSpeedIntro());
+    $('menu-spin').addEventListener('click', () => this.openSpin());
     $('pg-screen').addEventListener('click', (e) => {
       const b = e.target.closest('[data-act]');
       if (b) this.act(b.dataset.act, b.dataset);
@@ -98,7 +108,25 @@ export class ProgressUI {
     } else if (a === 'rematch' || a === 'next-frame') {
       this.closePop();
       this.cb.rematch();
-    } else if (a === 'replay') {
+    } else if (a === 'trick') {
+      this.closePop();
+      this.closeScreen();
+      this.cb.startTrick(Number(d.i));
+    } else if (a === 'trick-retry') {
+      this.closePop();
+      this.cb.retryTrick();
+    } else if (a === 'trick-next') {
+      this.closePop();
+      this.cb.startTrick(Number(d.i));
+    } else if (a === 'trick-levels') {
+      this.closePop();
+      this.cb.toMenu();
+      this.openTricks();
+    } else if (a === 'speed-start') {
+      this.closePop();
+      this.cb.startSpeed();
+    } else if (a === 'spin-go') this.spinWheel();
+    else if (a === 'replay') {
       this.closePop();
       this.cb.replay && this.cb.replay();
     }
@@ -133,6 +161,13 @@ export class ProgressUI {
     $('locker-badge').textContent = fresh;
     $('locker-sub').textContent = fresh ? `${fresh} new` : 'cloth · cues · tables';
     $('career-sub').textContent = this.careerLabel();
+    const cleared = TRICKS.filter((t) => trickState(t.id).stars > 0).length;
+    const starsN = TRICKS.reduce((n, t) => n + trickState(t.id).stars, 0);
+    $('tricks-sub').textContent = cleared ? `${cleared}/${TRICKS.length} · ${starsN}★` : `${TRICKS.length} levels`;
+    $('speed-sub').textContent = p.speed.best ? `best ${p.speed.best} ball${p.speed.best === 1 ? '' : 's'}` : '2 minutes';
+    const spin = spinState();
+    $('spin-badge').hidden = !spin.ready;
+    $('spin-sub').textContent = spin.ready ? 'free spin ready' : `next in ${timeToMidnight()}`;
     this.renderDaily();
   }
 
@@ -236,10 +271,10 @@ export class ProgressUI {
 
   openAchievements(group = 'all') {
     const p = profile();
-    const groups = [['all', 'All'], ['shots', 'Shots'], ['matches', 'Matches'], ['daily', 'Daily'], ['career', 'Career']];
+    const groups = [['all', 'All'], ['shots', 'Shots'], ['matches', 'Matches'], ['daily', 'Daily'], ['career', 'Career'], ['arcade', 'Arcade']];
     const list = ACHIEVEMENTS.filter((a) => group === 'all' || a.group === group);
     const done = ACHIEVEMENTS.filter((a) => p.ach[a.id]).length;
-    const icon = { shots: ICON.target, matches: ICON.trophy, daily: ICON.flame, career: ICON.map };
+    const icon = { shots: ICON.target, matches: ICON.trophy, daily: ICON.flame, career: ICON.map, arcade: ICON.star };
     // finished first, then closest to done
     const order = list
       .map((a) => ({ a, pr: achievementProgress(a) }))
@@ -286,6 +321,146 @@ export class ProgressUI {
       <div class="pg-items">${items}</div>
       <p class="hd-sub" style="margin:10px 0 0">Looks only: nothing here changes how the balls play. The table reloads to show a new look.</p>`
     );
+  }
+
+  // ---------------------------------------------------------- trick shots
+  openTricks() {
+    const total = TRICKS.reduce((n, t) => n + trickState(t.id).stars, 0);
+    const cur = TRICKS.findIndex((t, i) => trickOpen(i) && !trickState(t.id).stars);
+    const cards = TRICKS.map((t, i) => {
+      const st = trickState(t.id);
+      const open = trickOpen(i);
+      return `<button class="tr-card ${open ? '' : 'locked'} ${i === cur ? 'cur' : ''}" ${open ? `data-act="trick" data-i="${i}"` : 'disabled'}>
+        <span class="tr-n">${open ? i + 1 : ICON.lock}</span><b>${esc(t.name)}</b>${stars(st.stars)}</button>`;
+    }).join('');
+    this.screen(
+      'Trick Shots',
+      `<div class="pg-stagehead"><b>${total} / ${TRICKS.length * 3} stars</b><span>Clear each trick in one shot · ★★★ first try, ★★ in three, ★ after · a star opens the next level</span></div>
+      <div class="tr-grid">${cards}</div>`
+    );
+  }
+
+  showTrickResult(res, level, index, hasNext) {
+    const titles = ['', 'Made it', 'Nice trick', 'Perfect trick!'];
+    const rewards = res.newStars || res.first
+      ? `<div class="pg-rewards"><div><span class="coin"></span><b>+${res.coins}</b><span>coins</span></div><div><b class="gold">XP</b><b>+${res.xp}</b><span>experience</span></div><div>${ICON.star}<b>+${res.newStars}</b><span>new stars</span></div></div>`
+      : `<p class="hd-sub">No new stars — you already have ${'★'.repeat(trickState(level.id).stars)} here.</p>`;
+    $('pg-pop').innerHTML = `<div class="pg-card pg-result">
+      <div class="hd-eye">Trick ${index + 1} · ${esc(level.name)}</div>
+      <div class="pg-bigstars">${stars(res.stars)}</div>
+      <h3>${titles[res.stars]}</h3>
+      ${rewards}${this.unlockLines(res)}
+      <div class="pg-actions"><button class="btn ghost" data-act="trick-levels">Levels</button><button class="btn ghost" data-act="trick-retry">Retry</button>${hasNext ? `<button class="btn primary" data-act="trick-next" data-i="${index + 1}">Next trick</button>` : ''}</div></div>`;
+    $('pg-pop').hidden = false;
+    if (res.stars === 3) this.confetti();
+    this.toastAchievements(res.achievements);
+  }
+
+  // ------------------------------------------------------------ speed pool
+  speedBest() {
+    return profile().speed.best;
+  }
+
+  openSpeedIntro() {
+    const best = profile().speed.best;
+    $('pg-pop').innerHTML = `<div class="pg-card pg-result">
+      <div class="hd-eye">Speed Pool</div>
+      <h3>${SPEED_SECONDS / 60} minutes on the clock</h3>
+      <p class="hd-sub">Pot as many balls as you can. The clock starts with your break. Clear the table for +15 s; a scratch costs 5 s. Pot on shots in a row for a streak.</p>
+      ${best ? `<div class="speed-big">${best}</div><p class="hd-sub">your best</p>` : ''}
+      <div class="pg-actions"><button class="btn ghost" data-act="pop-close">Back</button><button class="btn primary" data-act="speed-start">Start</button></div></div>`;
+    $('pg-pop').hidden = false;
+  }
+
+  showSpeedResult(res) {
+    $('pg-pop').innerHTML = `<div class="pg-card pg-result">
+      <div class="hd-eye">Speed Pool · time!</div>
+      <div class="speed-big">${res.score}</div>
+      <h3>${res.newBest ? 'New best!' : `ball${res.score === 1 ? '' : 's'} potted`}</h3>
+      <p class="hd-sub">${res.newBest ? `You beat your old record.` : `Best: ${res.best}`}</p>
+      <div class="pg-rewards"><div><span class="coin"></span><b>+${res.coins}</b><span>coins</span></div><div><b class="gold">XP</b><b>+${res.xp}</b><span>experience</span></div></div>
+      ${this.unlockLines(res)}
+      <div class="pg-actions"><button class="btn ghost" data-act="to-menu">Menu</button><button class="btn primary" data-act="speed-start">Play again</button></div></div>`;
+    $('pg-pop').hidden = false;
+    if (res.newBest) this.confetti();
+    this.toastAchievements(res.achievements);
+  }
+
+  // --------------------------------------------------------------- streak
+  /** "x2 streak +12 coins" chip; "On fire" from the third in a row. */
+  streak(n, mult, coins) {
+    document.querySelectorAll('.streak-chip').forEach((e) => e.remove());
+    const el = document.createElement('div');
+    el.className = `streak-chip ${n >= 3 ? 'fire' : ''}`;
+    el.innerHTML = `<span class="mult">×${mult}</span><span>${n >= 3 ? `🔥 On fire · ${n} in a row` : `${n} in a row`}</span>${coins ? `<span class="coin"></span><b>+${coins}</b>` : ''}`;
+    document.body.append(el);
+    setTimeout(() => el.remove(), 2400);
+  }
+
+  // ----------------------------------------------------------- spin wheel
+  wheelSvg() {
+    const n = WHEEL.length;
+    const a = 360 / n;
+    let h = '<svg class="wheel" viewBox="-100 -100 200 200">';
+    WHEEL.forEach((w, i) => {
+      const a0 = ((i * a - 90 - a / 2) * Math.PI) / 180;
+      const a1 = (((i + 1) * a - 90 - a / 2) * Math.PI) / 180;
+      const x0 = 96 * Math.cos(a0), y0 = 96 * Math.sin(a0), x1 = 96 * Math.cos(a1), y1 = 96 * Math.sin(a1);
+      h += `<path d="M0 0L${x0.toFixed(2)} ${y0.toFixed(2)}A96 96 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)}Z" fill="${w.color}" stroke="#d4b06a" stroke-width="1.2"/>`;
+      const label = w.kind === 'coins' ? `${w.label} ●` : w.label;
+      h += `<text transform="rotate(${i * a}) translate(0 -62)" text-anchor="middle" dominant-baseline="middle" fill="#f3efe4" font-size="${label.length > 6 ? 10 : 13}" font-weight="700" font-family="sans-serif">${esc(label)}</text>`;
+    });
+    return h + '<circle r="97" fill="none" stroke="#b48d45" stroke-width="4"/></svg>';
+  }
+
+  openSpin() {
+    const st = spinState();
+    this._spinRot = 0;
+    $('pg-pop').innerHTML = `<div class="pg-card pg-result">
+      <div class="hd-eye">Daily spin</div>
+      <h3>${st.ready ? 'One free spin a day' : 'Come back tomorrow'}</h3>
+      <div class="wheel-wrap"><div class="pin"></div>${this.wheelSvg()}<div class="hub"></div></div>
+      <div id="spin-out" class="hd-sub">${st.ready ? 'Coins, XP, or a Mystery item from the Locker.' : `Next spin in ${timeToMidnight()}`}</div>
+      <div class="pg-actions"><button class="btn ghost" data-act="pop-close">Close</button>${st.ready ? '<button class="btn primary" id="spin-go" data-act="spin-go">Spin</button>' : ''}</div></div>`;
+    $('pg-pop').hidden = false;
+  }
+
+  spinWheel() {
+    const btn = $('spin-go');
+    if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    const res = doSpin();
+    if (!res) return;
+    const a = 360 / WHEEL.length;
+    const jitter = (Math.random() - 0.5) * a * 0.6;
+    const rot = 360 * 6 - res.index * a + jitter;
+    const wheel = document.querySelector('#pg-pop svg.wheel');
+    wheel.style.transform = `rotate(${rot}deg)`;
+    // clicks slowing down with the wheel
+    const s = this.cb.sound;
+    let t = 0;
+    let step = 40;
+    const tick = () => {
+      if (t > 4300 || $('pg-pop').hidden) return;
+      s && s.chime && s.chime('wheel');
+      step *= 1.085;
+      t += step;
+      setTimeout(tick, step);
+    };
+    tick();
+    setTimeout(() => {
+      if (!$('spin-out')) return;
+      let text;
+      if (res.item) text = `Mystery item: <b>${esc(res.item.item.name)}</b> — equip it in the Locker`;
+      else if (res.seg.kind === 'xp') text = `<b>+${res.xp} XP</b>`;
+      else text = `<span class="coin"></span> <b>+${res.coins} coins</b>`;
+      $('spin-out').innerHTML = `<div class="hd-title" style="margin-top:6px">You won</div><div style="font-size:16px;margin-top:4px">${text}</div>${this.unlockLines(res)}`;
+      btn.remove();
+      s && s.chime && s.chime('coin');
+      if (res.item || res.seg.n >= 250) this.confetti();
+      this.renderHome();
+      this.toastAchievements(res.achievements);
+    }, 4700);
   }
 
   // -------------------------------------------------------------- popups

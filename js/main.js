@@ -58,10 +58,11 @@ function start(saved = {}) {
     onDrill: (id, v) => game.startDrill(id, v),
     onDrillReset: () => game.resetDrill(),
     onDrillNext: () => game.nextVariation(1),
-    onDrillExit: () => game.exitDrill(),
+    onDrillExit: () => (game.trick || game.speed ? hud.cb.onMainMenu() : game.exitDrill()),
     onSaveSetup: (name) => game.saveCurrentSetup(name),
     onLoadSetup: (s) => game.loadSetup(s),
-    canEditTable: () => game.mode === 'practice' && game.phase === 'aim',
+    canEditTable: () => game.mode === 'practice' && game.phase === 'aim' && !game.trick && !game.speed,
+    isSpeed: () => !!game.speed,
     onUndo: () => game.undo(),
     onTogglePlace: () => game.toggleTool('place'),
     onToggleEdit: () => game.toggleTool('edit'),
@@ -114,6 +115,10 @@ function start(saved = {}) {
       game.ai = null;
       marker.visible = false;
       game.drill = null;
+      game.trick = null;
+      game.speed = null;
+      game.setFire(0);
+      document.body.classList.remove('arcade');
       game.drillVisual(null);
       hud.showDrillBar(null);
       hud.showHud(false);
@@ -286,6 +291,22 @@ function start(saved = {}) {
     },
     toMenu: () => hud.cb.onMainMenu(),
     rematch: () => game.rematch(),
+    sound,
+    startTrick: (i) => {
+      enterTable();
+      game.career = null;
+      game.blocked = false;
+      game.startTrick(i);
+      hud.maybeShowGuide();
+    },
+    retryTrick: () => game.resetTrick(),
+    startSpeed: () => {
+      enterTable();
+      game.career = null;
+      game.blocked = false;
+      game.startSpeed();
+      hud.maybeShowGuide();
+    },
   });
   game.ui = progressUI;
   hud.onHome = () => progressUI.renderHome();
@@ -369,7 +390,8 @@ function start(saved = {}) {
 
   function resetTable() {
     if (game.mode !== 'practice' || game.phase === 'stroke') return;
-    if (game.drill) game.resetDrill();
+    if (game.speed) return; // no re-rack against the clock
+    if (game.drill || game.trick) game.resetDrill();
     else game.rerack();
   }
 

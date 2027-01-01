@@ -467,6 +467,40 @@ export class Sound {
     return k <= 2 ? 1 : 1 / Math.sqrt(1 + 0.45 * (k - 2));
   }
 
+  /**
+   * Short synthesized cues for the arcade features.
+   * kind: streak (x2/x3) | fire (On Fire) | star | coin | tick (timer) | wheel (wheel click) | fail
+   */
+  chime(kind, level = 1) {
+    if (!this.ctx || this.sfxVolume <= 0) return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime + 0.01;
+    const note = (f, at, dur, type = 'sine', gain = 0.16) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = type;
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0, t0 + at);
+      g.gain.linearRampToValueAtTime(gain * level, t0 + at + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + at + dur);
+      o.connect(g).connect(this.sfx);
+      o.start(t0 + at);
+      o.stop(t0 + at + dur + 0.02);
+      o.onended = () => o.disconnect();
+    };
+    if (kind === 'streak') [659, 880].forEach((f, i) => note(f, i * 0.07, 0.35, 'triangle', 0.14));
+    else if (kind === 'fire') {
+      [523, 659, 784, 1047].forEach((f, i) => note(f, i * 0.06, 0.5, 'triangle', 0.13));
+      note(1568, 0.26, 0.6, 'sine', 0.06);
+    } else if (kind === 'star') note(1175 + 220 * (level - 1), 0, 0.5, 'sine', 0.15);
+    else if (kind === 'coin') {
+      note(988, 0, 0.12, 'square', 0.05);
+      note(1319, 0.07, 0.35, 'square', 0.05);
+    } else if (kind === 'tick') note(1400, 0, 0.05, 'square', 0.04);
+    else if (kind === 'wheel') note(2200, 0, 0.025, 'square', 0.03);
+    else if (kind === 'fail') [392, 311].forEach((f, i) => note(f, i * 0.12, 0.3, 'triangle', 0.1));
+  }
+
   /** Soft click for menu and HUD buttons. */
   ui() {
     if (!this.ctx || this.sfxVolume <= 0) return;
