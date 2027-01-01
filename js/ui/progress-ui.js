@@ -345,11 +345,11 @@ export class ProgressUI {
     const rewards = res.newStars || res.first
       ? `<div class="pg-rewards"><div><span class="coin"></span><b>+${res.coins}</b><span>coins</span></div><div><b class="gold">XP</b><b>+${res.xp}</b><span>experience</span></div><div>${ICON.star}<b>+${res.newStars}</b><span>new stars</span></div></div>`
       : `<p class="hd-sub">No new stars — you already have ${'★'.repeat(trickState(level.id).stars)} here.</p>`;
-    $('pg-pop').innerHTML = `<div class="pg-card pg-result">
-      <div class="hd-eye">Trick ${index + 1} · ${esc(level.name)}</div>
+    $('pg-pop').innerHTML = `<div class="pg-card pg-result split">
+      <div class="pr-l"><div class="hd-eye">Trick ${index + 1} · ${esc(level.name)}</div>
       <div class="pg-bigstars">${stars(res.stars)}</div>
-      <h3>${titles[res.stars]}</h3>
-      ${rewards}${this.unlockLines(res)}
+      <h3>${titles[res.stars]}</h3></div>
+      <div class="pr-r">${rewards}${this.unlockLines(res)}</div>
       <div class="pg-actions"><button class="btn ghost" data-act="trick-levels">Levels</button><button class="btn ghost" data-act="trick-retry">Retry</button>${hasNext ? `<button class="btn primary" data-act="trick-next" data-i="${index + 1}">Next trick</button>` : ''}</div></div>`;
     $('pg-pop').hidden = false;
     if (res.stars === 3) this.confetti();
@@ -363,23 +363,23 @@ export class ProgressUI {
 
   openSpeedIntro() {
     const best = profile().speed.best;
-    $('pg-pop').innerHTML = `<div class="pg-card pg-result">
-      <div class="hd-eye">Speed Pool</div>
+    $('pg-pop').innerHTML = `<div class="pg-card pg-result ${best ? 'split' : ''}">
+      <div class="pr-l"><div class="hd-eye">Speed Pool</div>
       <h3>${SPEED_SECONDS / 60} minutes on the clock</h3>
-      <p class="hd-sub">Pot as many balls as you can. The clock starts with your break. Clear the table for +15 s; a scratch costs 5 s. Pot on shots in a row for a streak.</p>
-      ${best ? `<div class="speed-big">${best}</div><p class="hd-sub">your best</p>` : ''}
+      <p class="hd-sub">Pot as many balls as you can. The clock starts with your break. Clear the table for +15 s; a scratch costs 5 s. Pot on shots in a row for a streak.</p></div>
+      ${best ? `<div class="pr-r"><div class="speed-big">${best}</div><p class="hd-sub">your best</p></div>` : ''}
       <div class="pg-actions"><button class="btn ghost" data-act="pop-close">Back</button><button class="btn primary" data-act="speed-start">Start</button></div></div>`;
     $('pg-pop').hidden = false;
   }
 
   showSpeedResult(res) {
-    $('pg-pop').innerHTML = `<div class="pg-card pg-result">
-      <div class="hd-eye">Speed Pool · time!</div>
+    $('pg-pop').innerHTML = `<div class="pg-card pg-result split">
+      <div class="pr-l"><div class="hd-eye">Speed Pool · time!</div>
       <div class="speed-big">${res.score}</div>
       <h3>${res.newBest ? 'New best!' : `ball${res.score === 1 ? '' : 's'} potted`}</h3>
-      <p class="hd-sub">${res.newBest ? `You beat your old record.` : `Best: ${res.best}`}</p>
-      <div class="pg-rewards"><div><span class="coin"></span><b>+${res.coins}</b><span>coins</span></div><div><b class="gold">XP</b><b>+${res.xp}</b><span>experience</span></div></div>
-      ${this.unlockLines(res)}
+      <p class="hd-sub">${res.newBest ? `You beat your old record.` : `Best: ${res.best}`}</p></div>
+      <div class="pr-r"><div class="pg-rewards"><div><span class="coin"></span><b>+${res.coins}</b><span>coins</span></div><div><b class="gold">XP</b><b>+${res.xp}</b><span>experience</span></div></div>
+      ${this.unlockLines(res)}</div>
       <div class="pg-actions"><button class="btn ghost" data-act="to-menu">Menu</button><button class="btn primary" data-act="speed-start">Play again</button></div></div>`;
     $('pg-pop').hidden = false;
     if (res.newBest) this.confetti();
@@ -416,11 +416,11 @@ export class ProgressUI {
   openSpin() {
     const st = spinState();
     this._spinRot = 0;
-    $('pg-pop').innerHTML = `<div class="pg-card pg-result">
-      <div class="hd-eye">Daily spin</div>
+    $('pg-pop').innerHTML = `<div class="pg-card pg-result split spin-pop">
+      <div class="pr-l"><div class="wheel-wrap"><div class="pin"></div>${this.wheelSvg()}<div class="hub"></div></div></div>
+      <div class="pr-r"><div class="hd-eye">Daily spin</div>
       <h3>${st.ready ? 'One free spin a day' : 'Come back tomorrow'}</h3>
-      <div class="wheel-wrap"><div class="pin"></div>${this.wheelSvg()}<div class="hub"></div></div>
-      <div id="spin-out" class="hd-sub">${st.ready ? 'Coins, XP, or a Mystery item from the Locker.' : `Next spin in ${timeToMidnight()}`}</div>
+      <div id="spin-out" class="hd-sub">${st.ready ? 'Coins, XP, or a Mystery item from the Locker.' : `Next spin in ${timeToMidnight()}`}</div></div>
       <div class="pg-actions"><button class="btn ghost" data-act="pop-close">Close</button>${st.ready ? '<button class="btn primary" id="spin-go" data-act="spin-go">Spin</button>' : ''}</div></div>`;
     $('pg-pop').hidden = false;
   }
@@ -468,14 +468,14 @@ export class ProgressUI {
   showDailyResult(res, name) {
     const titles = ['Not today', 'Made it', 'Nice shot', 'Perfect shot!'];
     const subs = ['No stars this time. A new shot comes tomorrow, and the streak still counts.', 'Potted on the third try.', 'Potted on the second try.', 'Potted on the first try.'];
-    $('pg-pop').innerHTML = `<div class="pg-card pg-result">
-      <div class="hd-eye">Daily challenge · ${esc(name)}</div>
+    $('pg-pop').innerHTML = `<div class="pg-card pg-result split">
+      <div class="pr-l"><div class="hd-eye">Daily challenge · ${esc(name)}</div>
       <div class="pg-bigstars">${stars(res.stars)}</div>
-      <h3>${titles[res.stars]}</h3><p class="hd-sub">${subs[res.stars]}</p>
-      <div class="pg-rewards"><div><span class="coin"></span><b>+${res.coins}</b><span>coins</span></div><div><b class="gold">XP</b><b>+${res.xp}</b><span>experience</span></div><div>${ICON.flame}<b>${res.streak} day${res.streak > 1 ? 's' : ''}</b><span>streak</span></div></div>
-      ${this.unlockLines(res)}
+      <h3>${titles[res.stars]}</h3><p class="hd-sub">${subs[res.stars]}</p></div>
+      <div class="pr-r"><div class="pg-rewards"><div><span class="coin"></span><b>+${res.coins}</b><span>coins</span></div><div><b class="gold">XP</b><b>+${res.xp}</b><span>experience</span></div><div>${ICON.flame}<b>${res.streak} day${res.streak > 1 ? 's' : ''}</b><span>streak</span></div></div>
+      ${this.unlockLines(res)}</div>
       <div class="pg-actions"><button class="btn ghost" data-act="daily-practice">Practice it</button><button class="btn primary" data-act="to-menu">Done</button></div>
-      <p class="hd-sub" style="margin:8px 0 0">New daily shot in ${timeToMidnight()}</p></div>`;
+      <p class="hd-sub pr-foot">New daily shot in ${timeToMidnight()}</p></div>`;
     $('pg-pop').hidden = false;
     if (res.stars === 3) this.confetti();
     this.toastAchievements(res.achievements);
