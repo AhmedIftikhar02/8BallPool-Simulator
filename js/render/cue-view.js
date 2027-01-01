@@ -102,7 +102,6 @@ export class CueView {
   set visible(v) {
     this.group.visible = v;
     if (this.hand) this.hand.visible = v; // the bridge hand comes and goes with the cue
-    if (this.figure) this.figure.visible = v;
   }
 
   get visible() {

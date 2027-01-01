@@ -20,7 +20,7 @@ mkdir -p "$OUT"
   cat index.html
   echo '</html>'
 } > "$OUT/index.html"
-cp -R js assets icons tests.html manifest.webmanifest "$OUT/"
+cp -R js icons tests.html manifest.webmanifest "$OUT/"
 sed "s/__BUILD__/${GITHUB_SHA:-dev}/" sw.js > "$OUT/sw.js"
 touch "$OUT/.nojekyll"
 
@@ -43,7 +43,7 @@ if [ "$MODE" = "--bundle" ]; then
   V="$OUT/vendor/three"
   mkdir -p "$V/build" "$V/jsm"
   cp node_modules/three/build/three.module.js "$V/build/"
-  for d in environments lights lines loaders utils; do
+  for d in environments lights lines; do
     cp -R "node_modules/three/examples/jsm/$d" "$V/jsm/"
   done
   # PeerJS for online play, loaded from the app itself instead of the CDN
