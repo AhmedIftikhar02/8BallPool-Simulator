@@ -190,12 +190,18 @@ export class BridgeHand {
     const p = this.group.position;
     const c = camera.position;
     const near = Math.hypot(c.x - p.x, c.y - p.y - this.g, c.z - p.z) < 0.085;
-    this.group.visible = this._want && !near;
+    this.group.visible = this._want && !near && !this.suppressed;
   }
 
   set visible(v) {
     this._want = v;
-    this.group.visible = v;
+    this.group.visible = v && !this.suppressed;
+  }
+
+  /** Hidden while the full player figure stands at the table instead. */
+  suppress(on) {
+    this.suppressed = on;
+    this.group.visible = this._want && !on;
   }
 
   get visible() {
