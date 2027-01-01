@@ -18,7 +18,7 @@ import { lockLandscape, landscapeHeld } from './ui/orientation.js';
 import { Haptics } from './ui/haptics.js';
 import { OnlineUI } from './ui/online-ui.js';
 import { getStats, resetStats } from './game/stats-store.js';
-import { equippedLook } from './game/progress.js';
+import { equippedLook, profile, markTutorialOffered } from './game/progress.js';
 import { ProgressUI } from './ui/progress-ui.js';
 
 function start(saved = {}) {
@@ -58,10 +58,10 @@ function start(saved = {}) {
     onDrill: (id, v) => game.startDrill(id, v),
     onDrillReset: () => game.resetDrill(),
     onDrillNext: () => game.nextVariation(1),
-    onDrillExit: () => (game.trick || game.speed ? hud.cb.onMainMenu() : game.exitDrill()),
+    onDrillExit: () => (game.trick || game.speed || game.tutorial ? hud.cb.onMainMenu() : game.exitDrill()),
     onSaveSetup: (name) => game.saveCurrentSetup(name),
     onLoadSetup: (s) => game.loadSetup(s),
-    canEditTable: () => game.mode === 'practice' && game.phase === 'aim' && !game.trick && !game.speed,
+    canEditTable: () => game.mode === 'practice' && game.phase === 'aim' && !game.trick && !game.speed && !game.tutorial,
     isSpeed: () => !!game.speed,
     onUndo: () => game.undo(),
     onTogglePlace: () => game.toggleTool('place'),
@@ -117,6 +117,8 @@ function start(saved = {}) {
       game.drill = null;
       game.trick = null;
       game.speed = null;
+      game.tutorial = null;
+      game.coach(null);
       game.setFire(0);
       document.body.classList.remove('arcade');
       game.drillVisual(null);
@@ -303,6 +305,13 @@ function start(saved = {}) {
       hud.maybeShowGuide();
     },
     retryTrick: () => game.resetTrick(),
+    startTutorial: () => {
+      enterTable();
+      game.career = null;
+      game.blocked = false;
+      game.startTutorial();
+    },
+    openAiSetup: () => document.getElementById('menu-ai').click(),
     startSpeed: () => {
       enterTable();
       game.career = null;
@@ -312,6 +321,29 @@ function start(saved = {}) {
     },
   });
   game.ui = progressUI;
+  // Tutorial from the pause menu and the controls guide (not in the middle of a match)
+  const tutorialFromOverlay = () => {
+    document.getElementById('guide').hidden = true;
+    pause(false);
+    progressUI.cb.startTutorial();
+  };
+  document.getElementById('pause-tutorial').addEventListener('click', tutorialFromOverlay);
+  document.getElementById('guide-tutorial').addEventListener('click', tutorialFromOverlay);
+  const syncTutorialButtons = () => {
+    const live = !!hud.cb.matchLive();
+    document.getElementById('pause-tutorial').hidden = live;
+    document.getElementById('guide-tutorial').hidden = live;
+  };
+  new MutationObserver(syncTutorialButtons).observe(document.getElementById('pause'), { attributes: true, attributeFilter: ['hidden'] });
+  new MutationObserver(syncTutorialButtons).observe(document.getElementById('guide'), { attributes: true, attributeFilter: ['hidden'] });
+  // First visit: offer the tutorial once
+  {
+    const p = profile();
+    if (!p.tutorial.done && !p.tutorial.offered && p.xp === 0 && p.counters.matches === 0 && !(saved && saved.inGame)) {
+      markTutorialOffered();
+      progressUI.offerTutorial();
+    }
+  }
   hud.onHome = () => progressUI.renderHome();
   progressUI.renderHome();
 
@@ -394,7 +426,7 @@ function start(saved = {}) {
   function resetTable() {
     if (game.mode !== 'practice' || game.phase === 'stroke') return;
     if (game.speed) return; // no re-rack against the clock
-    if (game.drill || game.trick) game.resetDrill();
+    if (game.drill || game.trick || game.tutorial) game.resetDrill();
     else game.rerack();
   }
 

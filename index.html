@@ -379,6 +379,26 @@
   .btn.ghost { background: transparent; }
   a.btn { color: var(--text); text-decoration: none; box-sizing: border-box; }
 
+  /* ---- tutorial: a pulsing ring on the control the step is about ---- */
+  .coach-pulse { animation: coachPulse 1.3s ease-in-out infinite; }
+  @keyframes coachPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 215, 122, .0), 0 0 0 2px rgba(255, 215, 122, .9); } 50% { box-shadow: 0 0 0 10px rgba(255, 215, 122, .18), 0 0 0 2px rgba(255, 215, 122, 1); } }
+  #guide .settings-foot .btn { flex: 1; }
+  /* ---- backup ---- */
+  .backup { display: grid; gap: 10px; grid-column: 1 / -1; }
+  .backup-now { display: grid; gap: 3px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,.03); }
+  .backup-now span { font-size: 11px; color: var(--muted); }
+  .backup-now b { font: 600 14px/1.2 var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--gold); }
+  .backup-actions { display: flex; gap: 8px; }
+  .backup-actions .btn { flex: 1; justify-content: center; }
+  .backup-code { width: 100%; box-sizing: border-box; background: #121815; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: 12px/1.35 ui-monospace, monospace; resize: vertical; word-break: break-all; -webkit-user-select: text; user-select: text; }
+  .backup-code:focus { border-color: var(--gold); outline: none; }
+  .backup-msg { margin: 0; font-size: 12px; color: #9fd8a8; min-height: 0; }
+  .backup-msg:empty { display: none; }
+  .backup-msg.bad { color: #ff9b8a; }
+  .backup-restore { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .backup-restore label { font-size: 12px; color: var(--muted); }
+  .backup-confirm { display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(201,164,92,.5); background: rgba(201,164,92,.08); }
+  .backup-confirm p { margin: 0; font-size: 13px; line-height: 1.4; }
   /* ---- gameplay HUD on phones: nothing overlaps, nothing lingers ---- */
   /* narrow phones: the game tag goes so both players and their balls fit between the buttons */
   @media (max-width: 700px) {
@@ -1111,7 +1131,7 @@
       </div>
       <dl class="guide" id="guide-list"></dl>
       <p class="note">The aiming line stops where the cue ball would first touch a ball or cushion. For more help, choose <b>Guideline</b> under Settings → Controls → Aim guide: it also shows the ghost ball and where both balls head (straight-line geometry, before spin). <b>None</b> hides the line.</p>
-      <div class="settings-foot"><button class="btn primary" id="guide-ok" style="justify-content:center">Got it</button></div>
+      <div class="settings-foot"><button class="btn ghost" id="guide-tutorial" style="justify-content:center">Play the tutorial</button><button class="btn primary" id="guide-ok" style="justify-content:center">Got it</button></div>
     </div>
   </div>
 
@@ -1123,6 +1143,7 @@
         <button class="btn primary" id="pause-resume">Resume</button>
         <button class="btn" id="pause-settings">Settings</button>
         <button class="btn" id="pause-guide">Controls</button>
+        <button class="btn" id="pause-tutorial">Tutorial</button>
         <button class="btn ghost" id="pause-menu">Main menu</button>
       </div>
       <div class="stack" id="pause-confirm" hidden>
@@ -1144,6 +1165,7 @@
         <button class="tab" role="tab" data-tab="audio" aria-selected="false">Audio</button>
         <button class="tab" role="tab" data-tab="controls" aria-selected="false">Controls</button>
         <button class="tab" role="tab" data-tab="physics" aria-selected="false">Physics</button>
+        <button class="tab" role="tab" data-tab="backup" aria-selected="false">Backup</button>
       </div>
       <div class="settings-body" id="settings-body"></div>
       <div class="settings-foot"><button class="btn primary" id="settings-done">Done</button></div>

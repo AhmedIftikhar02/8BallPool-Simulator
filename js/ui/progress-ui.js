@@ -126,6 +126,16 @@ export class ProgressUI {
       this.closePop();
       this.cb.startSpeed();
     } else if (a === 'spin-go') this.spinWheel();
+    else if (a === 'tut-start') {
+      this.closePop();
+      this.closeScreen();
+      this.cb.startTutorial();
+    } else if (a === 'tut-skip') this.closePop();
+    else if (a === 'tut-ai') {
+      this.closePop();
+      this.cb.toMenu();
+      this.cb.openAiSetup();
+    }
     else if (a === 'replay') {
       this.closePop();
       this.cb.replay && this.cb.replay();
@@ -383,6 +393,32 @@ export class ProgressUI {
       <div class="pg-actions"><button class="btn ghost" data-act="to-menu">Menu</button><button class="btn primary" data-act="speed-start">Play again</button></div></div>`;
     $('pg-pop').hidden = false;
     if (res.newBest) this.confetti();
+    this.toastAchievements(res.achievements);
+  }
+
+  // ------------------------------------------------------------- tutorial
+  /** First visit: offer the one-minute tutorial. */
+  offerTutorial() {
+    $('pg-pop').innerHTML = `<div class="pg-card pg-result">
+      <div class="hd-eye">Welcome</div>
+      <h3>New to the table?</h3>
+      <p class="hd-sub">Learn to aim, shoot and spin in one minute, with five real shots. You get 100 coins at the end.</p>
+      <div class="pg-actions"><button class="btn ghost" data-act="tut-skip">Skip</button><button class="btn primary" data-act="tut-start">Start tutorial</button></div></div>`;
+    $('pg-pop').hidden = false;
+  }
+
+  showTutorialDone(res) {
+    const rewards = res.first
+      ? `<div class="pg-rewards"><div><span class="coin"></span><b>+${res.coins}</b><span>coins</span></div><div><b class="gold">XP</b><b>+${res.xp}</b><span>experience</span></div></div>`
+      : '';
+    $('pg-pop').innerHTML = `<div class="pg-card pg-result">
+      <div class="hd-eye">Tutorial complete</div>
+      <h3>You're ready!</h3>
+      <p class="hd-sub">Aim, power, spin and cut shots: that is the whole game. Try it against the AI, or take on today's daily shot.</p>
+      ${rewards}${this.unlockLines(res)}
+      <div class="pg-actions"><button class="btn ghost" data-act="to-menu">Menu</button><button class="btn primary" data-act="tut-ai">Play the AI</button></div></div>`;
+    $('pg-pop').hidden = false;
+    this.confetti();
     this.toastAchievements(res.achievements);
   }
 

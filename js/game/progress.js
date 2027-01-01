@@ -227,6 +227,8 @@ function blank() {
     tricks: {}, // level id → {stars, tries (attempts so far), best}
     speed: { best: 0, plays: 0 },
     spin: { last: null },
+    backup: { last: null },
+    tutorial: { done: false, offered: false },
     daily: { streak: 0, bestStreak: 0, last: null, days: {} },
     career: { beaten: {} },
   };
@@ -678,6 +680,33 @@ export function doSpin(rnd = Math.random(), key = todayKey()) {
   }
   const res = earn(xp, coins);
   return { index, seg, item, ...res };
+}
+
+// -------------------------------------------------------------- backup
+export function markBackedUp() {
+  const p = profile();
+  p.backup.last = Date.now();
+  save();
+}
+
+// ------------------------------------------------------------ tutorial
+export function tutorialState() {
+  return profile().tutorial;
+}
+
+export function markTutorialOffered() {
+  profile().tutorial.offered = true;
+  save();
+}
+
+/** Tutorial finished: a one-time welcome reward. */
+export function recordTutorialDone() {
+  const p = profile();
+  const first = !p.tutorial.done;
+  p.tutorial.done = true;
+  p.tutorial.offered = true;
+  const res = earn(first ? 50 : 0, first ? 100 : 0);
+  return { first, ...res };
 }
 
 export function resetProgress() {

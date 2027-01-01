@@ -2,6 +2,8 @@ import { PARAM_META, DEFAULT_PARAMS } from '../physics/constants.js';
 import { DRILLS, drillKey } from '../game/drills.js';
 import { getStats, resetStats, getSetups, deleteSetup } from '../game/practice-store.js';
 import { fitRollingResistance, fitCushionRestitution } from '../game/calibration.js';
+import { makeBackupCode, readBackupCode, applyBackup, profileSummary } from '../game/backup.js';
+import { profile, levelFromXp, markBackedUp } from '../game/progress.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -805,7 +807,18 @@ export class Hud {
     } catch {
       /* storage blocked: show them this time anyway */
     }
-    setTimeout(() => this.showIconLegend(), 500);
+    setTimeout(() => {
+      // not over the tutorial, a trick or speed pool: keep it for the next plain practice
+      if (document.body.classList.contains('arcade')) {
+        try {
+          localStorage.removeItem('pool-sim-icon-labels-seen');
+        } catch {
+          /* storage blocked */
+        }
+        return;
+      }
+      this.showIconLegend();
+    }, 500);
   }
 
   /** A small card under the toolbar: every visible icon with its name. Tap or wait to close. */
@@ -1149,7 +1162,91 @@ export class Hud {
         this.renderSettings('physics');
       });
       body.append(reset);
+    } else if (tab === 'backup') {
+      this.renderBackup(body);
     }
+  }
+
+  /** Backup tab: copy / share a code with everything saved here, or restore one. */
+  renderBackup(body) {
+    const p = profile();
+    const mine = profileSummary(p, levelFromXp);
+    const last = p.backup && p.backup.last ? new Date(p.backup.last).toLocaleDateString() : 'never';
+    const wrap = el('div', 'backup');
+    wrap.innerHTML = `
+      <p class="note">Your coins, level, stars, stats and settings live only on this phone. Keep a backup code somewhere safe (send it to yourself on WhatsApp or email) and paste it on a new phone to get everything back.</p>
+      <div class="backup-now"><span>On this device</span><b>Level ${mine.level} · ${mine.coins.toLocaleString()} coins · ${mine.stars}★</b><span>Last backup: ${last}</span></div>
+      <div class="backup-actions"><button class="btn primary" type="button" id="bk-copy">Copy backup code</button>${navigator.share ? '<button class="btn" type="button" id="bk-share">Share</button>' : ''}</div>
+      <textarea id="bk-code" class="backup-code" readonly rows="2" placeholder="Your code appears here" hidden></textarea>
+      <p class="backup-msg" id="bk-msg" role="status"></p>
+      <div class="backup-restore">
+        <label for="bk-paste">Restore from a code</label>
+        <textarea id="bk-paste" class="backup-code" rows="2" placeholder="Paste a code that starts with PB1-" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+        <button class="btn" type="button" id="bk-restore">Restore</button>
+        <div class="backup-confirm" id="bk-confirm" hidden></div>
+      </div>`;
+    body.append(wrap);
+    const msg = (t, bad = false) => {
+      const m = wrap.querySelector('#bk-msg');
+      m.textContent = t;
+      m.classList.toggle('bad', bad);
+    };
+    const codeBox = wrap.querySelector('#bk-code');
+    const getCode = async () => {
+      const code = await makeBackupCode();
+      codeBox.value = code;
+      codeBox.hidden = false;
+      markBackedUp();
+      return code;
+    };
+    wrap.querySelector('#bk-copy').addEventListener('click', async () => {
+      const code = await getCode();
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(code);
+        copied = true;
+      } catch {
+        codeBox.select();
+        try {
+          copied = document.execCommand('copy');
+        } catch {
+          copied = false;
+        }
+      }
+      msg(copied ? 'Copied. Paste it somewhere safe, like a message to yourself.' : 'Select the code above and copy it.');
+    });
+    const share = wrap.querySelector('#bk-share');
+    if (share)
+      share.addEventListener('click', async () => {
+        const code = await getCode();
+        try {
+          await navigator.share({ title: '8 Ball Pool backup', text: `My 8 Ball Pool backup code:\n${code}` });
+        } catch {
+          /* closed the share sheet */
+        }
+      });
+    wrap.querySelector('#bk-restore').addEventListener('click', async () => {
+      const box = wrap.querySelector('#bk-confirm');
+      const res = await readBackupCode(wrap.querySelector('#bk-paste').value);
+      if (!res.ok) {
+        box.hidden = true;
+        msg(res.error, true);
+        return;
+      }
+      msg('');
+      const now = profileSummary(profile(), levelFromXp);
+      const theirs = profileSummary(res.backup.data['pool-sim-profile-v1'], levelFromXp);
+      const when = res.backup.at ? new Date(res.backup.at).toLocaleDateString() : '';
+      box.innerHTML = `<p>Replace this device's progress (Level ${now.level}, ${now.coins.toLocaleString()} coins) with the backup${when ? ` from ${when}` : ''} (<b>Level ${theirs.level}, ${theirs.coins.toLocaleString()} coins, ${theirs.stars}★</b>)?</p>
+        <div class="backup-actions"><button class="btn ghost" type="button" data-bk="no">Cancel</button><button class="btn primary" type="button" data-bk="yes">Restore</button></div>`;
+      box.hidden = false;
+      box.querySelector('[data-bk=no]').onclick = () => (box.hidden = true);
+      box.querySelector('[data-bk=yes]').onclick = () => {
+        applyBackup(res.backup);
+        box.innerHTML = '<p>Restored. Reloading…</p>';
+        setTimeout(() => location.reload(), 400);
+      };
+    });
   }
 }
 

@@ -12,6 +12,8 @@ import { AiClient } from '../ai/ai-player.js';
 import { Vector3 } from 'three';
 import { dailyState, recordDailyTry, recordMatch, recordShotProgress, recordRunProgress, findOpponent, DAILY_TRIES, recordStreakShot, recordTrickTry, trickState, trickOpen, recordSpeedRun, SPEED_SECONDS, streakMultiplier } from './progress.js';
 import { TRICKS, judgeTrick, trickStars } from './tricks.js';
+import { TUTORIAL, AIM_TOLERANCE, BACKSPIN_TIP } from './tutorial.js';
+import { recordTutorialDone } from './progress.js';
 
 const SLOWMO_SCALE = 0.35; // time scale of the short slow motion after a special pot
 const newTally = () => ({ pots: 0, bestRun: 0, fouls: 0, banks: 0, combos: 0 });
@@ -146,6 +148,7 @@ export class GameController {
 
   resetDrill() {
     if (this.trick) return this.resetTrick();
+    if (this.tutorial) return this.setupTutorialStep(this.tutorial.step, { retry: true });
     if (this.speed) return;
     if (!this.drill || this.phase === 'stroke') return;
     this.loadLayout(this.drill.layout.cue, this.drill.layout.balls);
@@ -170,6 +173,8 @@ export class GameController {
     this.daily = null;
     this.trick = null;
     this.speed = null;
+    this.tutorial = null;
+    this.coach(null);
     this.setFire(0);
     document.body.classList.remove('arcade');
     this.drillVisual && this.drillVisual(null);
@@ -449,7 +454,7 @@ export class GameController {
 
   undo() {
     if (this.mode !== 'practice' || !this.preShot || this.phase === 'stroke' || this.phase === 'replay') return;
-    if (this.trick || this.speed) return;
+    if (this.trick || this.speed || this.tutorial) return;
     this.world.restore(this.preShot.snap);
     this.heading = this.preShot.heading;
     // "Repeat shot" brings back the exact cue settings of that shot.
@@ -489,7 +494,7 @@ export class GameController {
 
   toggleTool(tool) {
     if (this.phase !== 'aim' || this.blocked || this.inputLocked) return;
-    if (this.trick || (this.speed && tool === 'edit')) return; // the layout is the challenge
+    if (this.trick || this.tutorial || (this.speed && tool === 'edit')) return; // the layout is the challenge
     if (this.mode === '2p' && (tool === 'edit' || !this.rules.ballInHand)) return;
     this.setTool(this.tool === tool ? null : tool);
   }
@@ -497,7 +502,7 @@ export class GameController {
   pickBall([x, y]) {
     if (this.phase !== 'aim' || this.blocked || this.inputLocked) return null;
     if (this.pickPocket([x, y])) return null;
-    if (this.trick) return null;
+    if (this.trick || this.tutorial) return null;
     if (this.speed && this.tool !== 'place') return null;
     // In a match, the cue ball can always be grabbed while ball in hand.
     if (this.rules && this.rules.ballInHand && !this.tool) this.setTool('place');
@@ -606,6 +611,7 @@ export class GameController {
       this.hud.setWaiting(waiting);
     }
     if (this.speed) this.updateSpeed(dt);
+    if (this.tutorial) this.updateTutorial();
     if (this.grab && this.dragFocus) this.moveBallToward(this.grab.id, this.grab.tx, this.grab.ty, 1 - Math.exp(-dt * 28));
     if (this.phase === 'rolling' || (this.stroke && this.stroke.struck)) {
       let scale = 1;
@@ -784,6 +790,10 @@ export class GameController {
         return;
       }
       this.judgeShot();
+      return;
+    }
+    if (this.tutorial) {
+      this.judgeTutorialShot();
       return;
     }
     if (this.trick) {
@@ -1127,6 +1137,98 @@ export class GameController {
     if (this.ui) this.ui.showTrickResult(out, t.level, t.index, hasNext);
     t.runTries = 0;
     this.showTrickBar();
+  }
+
+  // -------------------------------------------------------------- tutorial
+  startTutorial() {
+    this.startPractice();
+    document.body.classList.add('arcade');
+    document.getElementById('mode-chip').textContent = 'Tutorial';
+    this.tutorial = { step: 0, layout: null, busy: false };
+    this.setupTutorialStep(0);
+  }
+
+  /** Pulse ring on the control a step is about (null clears it). */
+  coach(selector) {
+    document.querySelectorAll('.coach-pulse').forEach((e) => e.classList.remove('coach-pulse'));
+    if (selector) document.querySelector(selector)?.classList.add('coach-pulse');
+  }
+
+  /** Set up step i. retry: the same step again after a miss (easier start). */
+  setupTutorialStep(i, { retry = false } = {}) {
+    const t = this.tutorial;
+    if (!t || this.phase === 'stroke' || this.phase === 'rolling') return;
+    t.step = i;
+    t.busy = false;
+    const step = TUTORIAL[i];
+    // a "same layout" step replays its lead-in step's table (the ball has not moved yet)
+    if (step.layout) t.layout = step.layout(this.geom);
+    if (step.layout || retry) this.loadLayout(t.layout.cue, t.layout.balls);
+    const offset = retry ? 0 : step.startOffset || 0;
+    if (step.layout || retry) this.heading = t.layout.heading + offset;
+    if (step.id !== 'draw') this.hud.setTip(0, 0);
+    this.hud.setHint('');
+    this.hud.setArcadeBar(`Tutorial · ${i + 1}/${TUTORIAL.length} · ${step.title}`, step.text, false);
+    this.coach(step.highlight);
+  }
+
+  nextTutorialStep() {
+    const t = this.tutorial;
+    this.sound.chime('star', Math.min(3, t.step + 1));
+    if (t.step + 1 >= TUTORIAL.length) return this.finishTutorial();
+    this.setupTutorialStep(t.step + 1);
+  }
+
+  /** Steps that finish without a shot: on the aim line, backspin set. */
+  updateTutorial() {
+    const t = this.tutorial;
+    if (t.busy || this.phase !== 'aim' || this.blocked) return;
+    const id = TUTORIAL[t.step].id;
+    if (id === 'aim') {
+      let d = this.heading - t.layout.heading;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      if (Math.abs(d) < AIM_TOLERANCE) {
+        t.busy = true;
+        this.heading = t.layout.heading; // snap exactly onto the line
+        setTimeout(() => this.tutorial && this.nextTutorialStep(), 350);
+      }
+    } else if (id === 'spin' && this.hud.tipY <= BACKSPIN_TIP) {
+      t.busy = true;
+      setTimeout(() => this.tutorial && this.nextTutorialStep(), 350);
+    }
+  }
+
+  judgeTutorialShot() {
+    const t = this.tutorial;
+    const id = TUTORIAL[t.step].id;
+    const target = t.layout.balls[0].id;
+    const potted = this.shotLog.some((e) => e.type === 'pocket' && e.a === target);
+    const scratch = this.cueBall.state === STATE.POCKETED;
+    const retry = (text) => {
+      this.hud.toast(text, 1800);
+      this.sound.chime('fail');
+      setTimeout(() => this.tutorial && this.setupTutorialStep(t.step, { retry: true }), 900);
+    };
+    if (scratch) return retry('The cue ball went in — try again');
+    if (!potted) return retry(id === 'cut' ? 'Close — follow the aim line' : 'Missed — try again');
+    if (id === 'aim' || id === 'shoot') return this.setupTutorialStep(2), this.sound.chime('star', 2);
+    if (id === 'spin') return retry('Nice — now set backspin first');
+    this.nextTutorialStep();
+  }
+
+  finishTutorial() {
+    const res = recordTutorialDone();
+    this.tutorial = null;
+    this.coach(null);
+    this.hud.showDrillBar(null);
+    this.blocked = true;
+    try {
+      localStorage.setItem('pool-sim-guide-seen', '1'); // the text guide is not needed after this
+    } catch {
+      /* storage blocked */
+    }
+    this.sound.crowd('applause', 0.7);
+    if (this.ui) this.ui.showTutorialDone(res);
   }
 
   // ------------------------------------------------------------ speed pool
