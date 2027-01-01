@@ -337,6 +337,8 @@ export class Hud {
     this.selectedGame = () => document.querySelector('.game-seg button[aria-pressed="true"]')?.dataset.game || 'eight';
     on('menu-play', () => {
       this.showGame(this.cb.getSettings().gameType || 'eight');
+      const me = this.cb.getSettings().playerName;
+      if (me && $('name-0').value === 'Player 1') $('name-0').value = me;
       $('setup').hidden = false;
       setTimeout(() => $('name-0').focus(), 50);
     });
@@ -380,7 +382,7 @@ export class Hud {
       this.cb.onMainMenu();
     });
     on('menu-settings', () => this.openSettings());
-    on('menu-stats', () => this.openStats());
+    if ($('menu-stats')) on('menu-stats', () => this.openStats());
     on('stats-close', () => ($('stats').hidden = true));
     on('stats-done', () => ($('stats').hidden = true));
     on('stats-reset', () => {
@@ -1174,11 +1176,11 @@ export class Hud {
     const last = p.backup && p.backup.last ? new Date(p.backup.last).toLocaleDateString() : 'never';
     const wrap = el('div', 'backup');
     wrap.innerHTML = `
-      <p class="note">Your coins, level, stars, stats and settings live only on this phone. Keep a backup code somewhere safe (send it to yourself on WhatsApp or email) and paste it on a new phone to get everything back.</p>
-      <div class="backup-now"><span>On this device</span><b>Level ${mine.level} · ${mine.coins.toLocaleString()} coins · ${mine.stars}★</b><span>Last backup: ${last}</span></div>
+      <p class="note">Everything lives only on this phone. Save a backup code (send it to yourself on WhatsApp) and paste it on a new phone to get it all back.</p>
       <div class="backup-actions"><button class="btn primary" type="button" id="bk-copy">Copy backup code</button>${navigator.share ? '<button class="btn" type="button" id="bk-share">Share</button>' : ''}</div>
       <textarea id="bk-code" class="backup-code" readonly rows="2" placeholder="Your code appears here" hidden></textarea>
       <p class="backup-msg" id="bk-msg" role="status"></p>
+      <div class="backup-now"><span>On this device</span><b>Level ${mine.level} · ${mine.coins.toLocaleString()} coins · ${mine.stars}★</b><span>Last backup: ${last}</span></div>
       <div class="backup-restore">
         <label for="bk-paste">Restore from a code</label>
         <textarea id="bk-paste" class="backup-code" rows="2" placeholder="Paste a code that starts with PB1-" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>

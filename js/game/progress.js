@@ -227,7 +227,7 @@ function blank() {
     tricks: {}, // level id → {stars, tries (attempts so far), best}
     speed: { best: 0, plays: 0 },
     spin: { last: null },
-    backup: { last: null },
+    backup: { last: null, snooze: null },
     tutorial: { done: false, offered: false },
     daily: { streak: 0, bestStreak: 0, last: null, days: {} },
     career: { beaten: {} },
@@ -686,6 +686,34 @@ export function doSpin(rnd = Math.random(), key = todayKey()) {
 export function markBackedUp() {
   const p = profile();
   p.backup.last = Date.now();
+  p.backup.snooze = null;
+  save();
+}
+
+const DAY = 86400000;
+
+/** Progress worth keeping: past the first few games. */
+export function progressWorthSaving() {
+  const p = profile();
+  const stars = Object.values(p.tricks).reduce((n, t) => n + (t.stars || 0), 0);
+  return levelFromXp(p.xp).level >= 3 || p.coins >= 500 || stars >= 10 || p.counters.matches >= 5;
+}
+
+/**
+ * Backup state for the reminder. stale: progress worth saving and no backup
+ * in the last 3 weeks (the Profile button shows a dot). remind: stale and not
+ * snoozed (the menu shows the reminder card).
+ */
+export function backupStatus(now = Date.now()) {
+  const p = profile();
+  const stale = progressWorthSaving() && (!p.backup.last || now - p.backup.last > 21 * DAY);
+  const remind = stale && (!p.backup.snooze || now > p.backup.snooze);
+  return { stale, remind, last: p.backup.last };
+}
+
+/** "Later" on the reminder: ask again in a week. */
+export function snoozeBackupReminder(days = 7) {
+  profile().backup.snooze = Date.now() + days * DAY;
   save();
 }
 

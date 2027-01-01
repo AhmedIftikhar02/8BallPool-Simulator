@@ -28,6 +28,8 @@ import {
   doSpin,
   WHEEL,
   SPEED_SECONDS,
+  backupStatus,
+  snoozeBackupReminder,
 } from '../game/progress.js';
 import { TRICKS } from '../game/tricks.js';
 
@@ -73,6 +75,7 @@ export class ProgressUI {
     $('menu-tricks').addEventListener('click', () => this.openTricks());
     $('menu-speed').addEventListener('click', () => this.openSpeedIntro());
     $('menu-spin').addEventListener('click', () => this.openSpin());
+    $('menu-profile').addEventListener('click', () => this.openProfile());
     $('pg-screen').addEventListener('click', (e) => {
       const b = e.target.closest('[data-act]');
       if (b) this.act(b.dataset.act, b.dataset);
@@ -126,7 +129,15 @@ export class ProgressUI {
       this.closePop();
       this.cb.startSpeed();
     } else if (a === 'spin-go') this.spinWheel();
-    else if (a === 'tut-start') {
+    else if (a === 'profile-stats') this.cb.openStats();
+    else if (a === 'backup-later') {
+      snoozeBackupReminder(7);
+      this.closePop();
+    } else if (a === 'backup-now') {
+      snoozeBackupReminder(3); // seen: do not ask again at every start (a backup clears it anyway)
+      this.closePop();
+      this.openProfile(true);
+    } else if (a === 'tut-start') {
       this.closePop();
       this.closeScreen();
       this.cb.startTutorial();
@@ -175,6 +186,9 @@ export class ProgressUI {
     const starsN = TRICKS.reduce((n, t) => n + trickState(t.id).stars, 0);
     $('tricks-sub').textContent = cleared ? `${cleared}/${TRICKS.length} · ${starsN}★` : `${TRICKS.length} levels`;
     $('speed-sub').textContent = p.speed.best ? `best ${p.speed.best} ball${p.speed.best === 1 ? '' : 's'}` : '2 minutes';
+    const bk = backupStatus();
+    $('profile-badge').hidden = !bk.stale;
+    $('profile-sub').textContent = bk.stale ? 'back up' : 'name · stats · backup';
     const spin = spinState();
     $('spin-badge').hidden = !spin.ready;
     $('spin-sub').textContent = spin.ready ? 'free spin ready' : `next in ${timeToMidnight()}`;
@@ -394,6 +408,87 @@ export class ProgressUI {
     $('pg-pop').hidden = false;
     if (res.newBest) this.confetti();
     this.toastAchievements(res.achievements);
+  }
+
+  // -------------------------------------------------------------- profile
+  /** Name, level, a few headline numbers, detailed stats and the backup code. */
+  openProfile(focusBackup = false) {
+    const p = profile();
+    const lv = levelFromXp(p.xp);
+    const name = this.cb.playerName();
+    const stars = TRICKS.reduce((n, t) => n + trickState(t.id).stars, 0);
+    const achDone = ACHIEVEMENTS.filter((a) => p.ach[a.id]).length;
+    const c = p.counters;
+    const tiles = [
+      [`${c.wins}/${c.matches}`, 'matches won'],
+      [c.bestRun, 'best run'],
+      [`${stars}/${TRICKS.length * 3}`, 'trick stars'],
+      [p.speed.best, 'speed pool best'],
+      [p.daily.bestStreak, 'best daily streak'],
+      [`${achDone}/${ACHIEVEMENTS.length}`, 'achievements'],
+    ]
+      .map(([v, l]) => `<div class="pf-tile"><b>${esc(v)}</b><span>${l}</span></div>`)
+      .join('');
+    this.screen(
+      'Profile',
+      `<div class="pf">
+        <div class="pf-main">
+          <div class="pf-who">
+            <div class="pg-bigav you pf-av" id="pf-av">${esc((name || 'P')[0].toUpperCase())}</div>
+            <div class="pf-id">
+              <label class="pf-label" for="pf-name">Your name</label>
+              <div class="pf-name-row"><input id="pf-name" maxlength="16" value="${esc(name)}" autocomplete="off" spellcheck="false"><button class="btn primary" id="pf-save" type="button">Save</button></div>
+              <span class="pf-saved" id="pf-saved"></span>
+            </div>
+          </div>
+          <div class="pf-level"><span>Level ${lv.level}</span><div class="pg-lvbar"><i style="width:${(100 * lv.into) / lv.need}%"></i></div><span>${lv.into.toLocaleString()} / ${lv.need.toLocaleString()} XP</span></div>
+          <div class="pf-tiles">${tiles}</div>
+          <button class="btn" data-act="profile-stats" type="button">Detailed stats</button>
+        </div>
+        <div class="pf-backup" id="pf-backup"><h3 class="pf-h">Backup</h3></div>
+      </div>`
+    );
+    this.cb.renderBackup($('pf-backup'));
+    const input = $('pf-name');
+    const saveName = () => {
+      const v = input.value.trim().slice(0, 16) || 'Player 1';
+      input.value = v;
+      this.cb.setPlayerName(v);
+      $('pf-av').textContent = v[0].toUpperCase();
+      $('pf-saved').textContent = 'Saved';
+      setTimeout(() => $('pf-saved') && ($('pf-saved').textContent = ''), 1800);
+    };
+    $('pf-save').addEventListener('click', saveName);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveName();
+        input.blur();
+      }
+    });
+    if (focusBackup) {
+      const b = $('pf-backup');
+      b.classList.add('pf-focus');
+      b.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  /** Once per visit to the menu at most: a card asking to back up valuable, unsaved progress. */
+  maybeRemindBackup() {
+    if (this._reminded || !$('pg-pop').hidden || !$('pg-screen').hidden) return false;
+    const st = backupStatus();
+    if (!st.remind) return false;
+    this._reminded = true;
+    const p = profile();
+    const lv = levelFromXp(p.xp).level;
+    const stars = TRICKS.reduce((n, t) => n + trickState(t.id).stars, 0);
+    $('pg-pop').innerHTML = `<div class="pg-card pg-result">
+      <div class="hd-eye">Keep your progress safe</div>
+      <h3>Back up in one tap</h3>
+      <p class="hd-sub">Level ${lv} · ${p.coins.toLocaleString()} coins · ${stars}★ live only on this phone. If you change phones or delete the game, a backup code brings it all back.</p>
+      <div class="pg-actions"><button class="btn ghost" data-act="backup-later">Later</button><button class="btn primary" data-act="backup-now">Back up now</button></div></div>`;
+    $('pg-pop').hidden = false;
+    return true;
   }
 
   // ------------------------------------------------------------- tutorial

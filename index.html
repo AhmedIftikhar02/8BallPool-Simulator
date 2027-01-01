@@ -383,6 +383,35 @@
   .coach-pulse { animation: coachPulse 1.3s ease-in-out infinite; }
   @keyframes coachPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 215, 122, .0), 0 0 0 2px rgba(255, 215, 122, .9); } 50% { box-shadow: 0 0 0 10px rgba(255, 215, 122, .18), 0 0 0 2px rgba(255, 215, 122, 1); } }
   #guide .settings-foot .btn { flex: 1; }
+  /* ---- profile ---- */
+  #menu-profile { position: relative; }
+  #menu-profile .dot-badge { position: absolute; top: -5px; right: -5px; }
+  #stats { z-index: 45; } /* opens over the Profile screen */
+  .pf { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+  .pf-main { display: grid; gap: 10px; }
+  .pf-who { display: flex; align-items: center; gap: 12px; }
+  .pf-av { width: 56px; height: 56px; font-size: 24px; flex: none; }
+  .pf-id { flex: 1; min-width: 0; display: grid; gap: 4px; }
+  .pf-label { font-size: 11px; color: var(--muted); }
+  .pf-name-row { display: flex; gap: 6px; }
+  .pf-name-row input { flex: 1; min-width: 0; background: #121815; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; font: 600 16px/1 var(--display); letter-spacing: .06em; -webkit-user-select: text; user-select: text; }
+  .pf-name-row input:focus { border-color: var(--gold); outline: none; }
+  .pf-name-row .btn { width: auto; flex: none; padding: 9px 14px; font-size: 13px; justify-content: center; }
+  .pf-saved { font-size: 11px; color: #9fd8a8; min-height: 13px; }
+  .pf-level { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
+  .pf-level span:first-child { font: 700 13px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--gold); }
+  .pf-level .pg-lvbar { margin: 0; }
+  .pf-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .pf-tile { padding: 8px 6px; border-radius: 10px; border: 1px solid var(--line); text-align: center; }
+  .pf-tile b { display: block; font: 700 18px/1.1 var(--display); color: var(--gold); }
+  .pf-tile span { display: block; font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .pf-main > .btn { justify-content: center; }
+  .pf-backup { display: grid; gap: 10px; padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255,255,255,.02); }
+  .pf-backup.pf-focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(201,164,92,.18); }
+  .pf-h { margin: 0; font: 700 14px/1 var(--display); letter-spacing: .12em; text-transform: uppercase; }
+  @media (max-width: 620px) and (orientation: portrait) { .pf { grid-template-columns: 1fr; } }
+  @media (max-width: 700px) and (orientation: landscape) { .pf-tiles { grid-template-columns: repeat(2, 1fr); } .pf-who { gap: 8px; } .pf-name-row .btn { padding: 9px 10px; } }
+  @media (max-height: 520px) { .pf-av { width: 44px; height: 44px; font-size: 19px; } .pf-tile { padding: 6px 4px; } .pf-tile b { font-size: 15px; } .pf { gap: 10px; } .pf-backup { padding: 10px; } }
   /* ---- backup ---- */
   .backup { display: grid; gap: 10px; grid-column: 1 / -1; }
   .backup-now { display: grid; gap: 3px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,.03); }
@@ -650,7 +679,7 @@
   .pg-head { flex: none; }
   .pg-body { min-height: 0; display: flex; flex-direction: column; }
   .pg-body > * { flex: none; }
-  .pg-body > .pg-achs, .pg-body > .pg-items, .pg-body > .tr-grid, .pg-body > .pg-opps { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+  .pg-body > .pg-achs, .pg-body > .pg-items, .pg-body > .tr-grid, .pg-body > .pg-opps, .pg-body > .pf { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
   .pg-achs { max-height: none; }
   .home-row { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-columns: none; }
   .overlay > * { min-width: 0; max-width: 100%; }
@@ -944,7 +973,7 @@
           <div class="home-row">
             <button class="btn" id="menu-play">2 Players</button>
             <button class="btn" id="menu-practice">Practice</button>
-            <button class="btn" id="menu-stats">Stats</button>
+            <button class="btn" id="menu-profile">Profile<span class="dot-badge" id="profile-badge" hidden>!</span><small id="profile-sub" hidden></small></button>
           </div>
           <div class="home-row">
             <button class="tile" id="menu-achievements"><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7M10 17h4"/></svg><b>Achievements</b><small id="ach-sub">0 / 0</small></button>

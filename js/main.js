@@ -312,6 +312,13 @@ function start(saved = {}) {
       game.startTutorial();
     },
     openAiSetup: () => document.getElementById('menu-ai').click(),
+    openStats: () => hud.openStats(),
+    renderBackup: (el) => hud.renderBackup(el),
+    setPlayerName: (name) => {
+      Object.assign(settings, { playerName: name });
+      saveSettings(settings);
+      progressUI.renderHome();
+    },
     startSpeed: () => {
       enterTable();
       game.career = null;
@@ -342,9 +349,13 @@ function start(saved = {}) {
     if (!p.tutorial.done && !p.tutorial.offered && p.xp === 0 && p.counters.matches === 0 && !(saved && saved.inGame)) {
       markTutorialOffered();
       progressUI.offerTutorial();
-    }
+    } else progressUI.maybeRemindBackup();
   }
-  hud.onHome = () => progressUI.renderHome();
+  hud.onHome = () => {
+    progressUI.renderHome();
+    // back in the menu after playing: a good moment for the backup reminder
+    setTimeout(() => progressUI.maybeRemindBackup(), 600);
+  };
   progressUI.renderHome();
 
   new OnlineUI({
