@@ -80,7 +80,6 @@ export class CueView {
    * shots), instead of filling the screen with the inside of the shaft.
    */
   fadeNear(camera) {
-    if (this.hand) this.hand.fadeNear(camera);
     const g = this.group;
     const cam = camera.position;
     // closest point on the cue axis (tip at g.position, along this._dir)
@@ -101,7 +100,6 @@ export class CueView {
 
   set visible(v) {
     this.group.visible = v;
-    if (this.hand) this.hand.visible = v; // the bridge hand comes and goes with the cue
   }
 
   get visible() {

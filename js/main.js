@@ -3,7 +3,6 @@ import { Particles } from './render/particles.js';
 import { buildTableMesh } from './render/table-mesh.js';
 import { BallsView } from './render/balls-view.js';
 import { CueView } from './render/cue-view.js';
-import { BridgeHand } from './render/bridge-hand.js';
 import { AimLine } from './render/aim-line.js';
 import { CameraRig } from './render/camera-rig.js';
 import { TableInput } from './input/table-input.js';
@@ -141,7 +140,6 @@ function start(saved = {}) {
   const balls = new BallsView(view.scene, BALL.radius, settings.quality);
   const look = equippedLook(); // Locker: cloth, cue and table wood (applied at load)
   const cue = new CueView(view.scene, look.cue);
-  cue.hand = new BridgeHand(view.scene); // the player's bridge hand, posed with the cue
   const aimLine = new AimLine(view.scene);
   const rig = new CameraRig(view.camera);
   // phones: stand a little further back so the whole table is in view
@@ -156,7 +154,7 @@ function start(saved = {}) {
   view.onResize = (heightPx) => particles.setViewport(heightPx, view.camera);
   view.scene.add(buildTableMesh(game.geom, settings.quality, look));
   // ~100 static table/room meshes → one per material (same picture, far fewer draw calls).
-  const merged = mergeStaticMeshes(view.scene, ['ball-', 'contact-', 'cue', 'aim-line', 'cloth-bed', 'floor', 'bridge-hand']);
+  const merged = mergeStaticMeshes(view.scene, ['ball-', 'contact-', 'cue', 'aim-line', 'cloth-bed', 'floor']);
   console.info(`Static meshes merged: ${merged.before} → ${merged.after}`);
   // GPU-side bakes. They are redone if the WebGL context is lost and
   // restored (phones do this when the app goes to the background), which

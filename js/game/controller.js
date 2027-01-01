@@ -675,7 +675,6 @@ export class GameController {
     const back = Math.sqrt(Math.max(0, R * R - a * a - b * b));
     const P = [cb.x + a * rx + b * up[0] - back * d[0], cb.y + a * ry + b * up[1] - back * d[1], cb.z + b * up[2] - back * d[2]];
     this.cue.pose(P, this.heading, this.elevation, gap);
-    if (this.cue.hand) this.cue.hand.place(P, this.heading, this.elevation, this.geom);
   }
 
   updateStroke(dt) {
