@@ -244,7 +244,10 @@ function start(saved = {}) {
   }
 
   new TableInput(view.renderer.domElement, view.camera, {
-    onAnyInput: () => sound.unlock(),
+    onAnyInput: () => {
+      sound.unlock();
+      hud.dismissHint();
+    },
     canAim: () => game.canAim(),
     onAimDrag: (dx, fine, type) => game.aimDrag(dx, fine, type),
     onAimAt: (p) => game.aimAt(p),

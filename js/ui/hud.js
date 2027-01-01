@@ -426,9 +426,19 @@ export class Hud {
     );
   }
 
-  showReplayButton(v) {
+  showReplayButton(v, replaying = false) {
+    this._replaying = replaying;
     $('btn-replay').hidden = !v;
+    // the phone chip is a shortcut, not a fixture: it goes after a few seconds
+    // or at the next touch (Replay stays in the ... menu)
+    clearTimeout(this._replayT);
     $('replay-chip').hidden = !v;
+    if (v && !replaying) this._replayT = setTimeout(() => this.hideReplayChip(), 6000);
+  }
+
+  hideReplayChip() {
+    clearTimeout(this._replayT);
+    if (!this._replaying) $('replay-chip').hidden = true; // during a replay it is the stop button
   }
 
   // ------------------------------------------------- compact layout: More menu
@@ -509,8 +519,25 @@ export class Hud {
     $('pause-confirm').hidden = true;
   }
 
-  setHint(t) {
+  /**
+   * Hint line above the aim wheel. It clears itself after `ms` (default 6 s)
+   * or as soon as the player touches the table, so nothing stays on screen
+   * longer than it helps. ms = 0 keeps it (waiting states, a required action).
+   */
+  setHint(t, ms = 6000) {
+    clearTimeout(this._hintT);
     $('hint').textContent = t || '';
+    this._hintSticky = !!t && ms === 0;
+    if (t && ms > 0) this._hintT = setTimeout(() => ($('hint').textContent = ''), ms);
+  }
+
+  /** The player started doing something: a passing hint has done its job. */
+  dismissHint() {
+    if (!this._hintSticky && $('hint').textContent) {
+      clearTimeout(this._hintT);
+      $('hint').textContent = '';
+    }
+    this.hideReplayChip();
   }
 
   toast(text, ms = 1800) {
@@ -813,6 +840,11 @@ export class Hud {
     document.body.classList.toggle('body-2p', mode === '2p');
     $('scoreboard').hidden = mode !== '2p';
     $('mode-chip').textContent = mode === '2p' ? (game === 'nine' ? '9-Ball' : '8-Ball') : 'Practice';
+    // on phones the mode label shows for a moment, then gets out of the way
+    const chip = $('mode-chip');
+    chip.classList.remove('gone');
+    clearTimeout(this._chipT);
+    this._chipT = setTimeout(() => chip.classList.add('gone'), 3500);
     if (mode === 'practice') this.maybeIntroIconLabels();
     this.setHint('');
   }

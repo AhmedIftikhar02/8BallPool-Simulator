@@ -183,7 +183,6 @@
   body.compact .top-left, body.compact .top-right { top: calc(var(--sat) + 8px); gap: 6px; }
   body.compact .top-left { left: calc(var(--sal) + 10px); }
   body.compact .top-right { right: calc(var(--sar) + 10px); }
-  body.compact #mode-chip,
   body.compact #btn-orbit, body.compact #btn-replay, body.compact #btn-drills, body.compact #btn-rerack,
   body.compact #btn-undo, body.compact #btn-place, body.compact #btn-edit { display: none !important; }
   body.compact .scoreboard { top: calc(var(--sat) + 8px); gap: 0; padding: 3px; border-radius: 12px; background: rgba(10, 14, 12, .78); border: 1px solid rgba(255, 255, 255, .08); display: flex; align-items: center; }
@@ -380,6 +379,24 @@
   .btn.ghost { background: transparent; }
   a.btn { color: var(--text); text-decoration: none; box-sizing: border-box; }
 
+  /* ---- gameplay HUD on phones: nothing overlaps, nothing lingers ---- */
+  /* narrow phones: the game tag goes so both players and their balls fit between the buttons */
+  @media (max-width: 700px) {
+    body.compact .sb-tag { display: none; }
+    body.compact .pb { width: 6px; height: 6px; }
+    body.compact .p-balls { gap: 2px; }
+  }
+  body.compact .scoreboard { max-width: calc(100vw - 2 * (max(var(--sal), var(--sar)) + 96px)); }
+  body.compact .hint { bottom: calc(var(--sab) + 70px); }
+  /* the drill / trick bar may take two lines (the trick goal lives there) */
+  .drillbar .db-stats { white-space: normal; line-height: 1.3; max-width: 340px; }
+  body.compact .drillbar .db-stats { max-width: 300px; }
+  /* phones: a small mode label at the top, shown for a moment when practice starts */
+  body.compact #mode-chip { position: fixed; top: calc(var(--sat) + 12px); left: 50%; transform: translateX(-50%); padding: 6px 12px; border-radius: 999px; background: rgba(10, 14, 12, .78); border: 1px solid rgba(201, 164, 92, .45); font-size: 10px; letter-spacing: .18em; pointer-events: none; transition: opacity .5s, visibility .5s; }
+  body.compact #mode-chip.gone { opacity: 0; visibility: hidden; }
+  body.compact.body-2p #mode-chip, body.compact:has(#drillbar:not([hidden])) #mode-chip { display: none; }
+  body.compact .streak-chip { top: calc(var(--sat) + 90px); padding: 5px 11px; font-size: 11px; gap: 6px; }
+  body.compact .streak-chip .mult { font-size: 15px; }
   /* ---- arcade: trick shots, speed pool, streaks, spin wheel ---- */
   body.arcade .practice-only { display: none; }
   .home-row .arcade-btn { display: grid; justify-items: center; gap: 3px; white-space: normal; }
@@ -390,10 +407,11 @@
   .streak-chip.fire .mult { color: #ff9a4a; }
   @keyframes streakIn { from { opacity: 0; transform: translate(-50%, 14px) scale(.6); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
   @keyframes streakOut { to { opacity: 0; transform: translate(-50%, -10px) scale(.95); } }
-  .fire-edge { position: fixed; inset: 0; z-index: 5; pointer-events: none; opacity: 0; transition: opacity .6s; box-shadow: inset 0 0 60px 8px rgba(255,100,30,.45), inset 0 -40px 80px -20px rgba(255,160,40,.35); animation: fireFlicker 1.2s ease-in-out infinite alternate; }
-  body.on-fire .fire-edge { opacity: 1; }
-  @keyframes fireFlicker { from { filter: brightness(.85); } to { filter: brightness(1.25); } }
-  .fire-badge { position: fixed; top: calc(var(--sat) + 64px); right: 50%; transform: translateX(50%); z-index: 6; display: none; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: linear-gradient(90deg, #ff5a1f, #ffae3d); color: #1b0d03; font: 800 12px/1 var(--display); letter-spacing: .14em; text-transform: uppercase; box-shadow: 0 0 18px rgba(255,110,40,.6); }
+  .fire-edge { position: fixed; inset: 0; z-index: 5; pointer-events: none; opacity: 0; box-shadow: inset 0 0 60px 8px rgba(255,100,30,.45), inset 0 -40px 80px -20px rgba(255,160,40,.35); }
+  /* one bright burst when the streak catches fire, then only a faint edge */
+  body.on-fire .fire-edge { animation: fireBurst 3s ease-out forwards; }
+  @keyframes fireBurst { 0% { opacity: 0; } 12% { opacity: 1; } 35% { opacity: .85; } 100% { opacity: .22; } }
+  .fire-badge { position: fixed; top: calc(var(--sat) + var(--edge) + 52px); left: calc(var(--sal) + var(--edge)); z-index: 6; display: none; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: linear-gradient(90deg, #ff5a1f, #ffae3d); color: #1b0d03; font: 800 12px/1 var(--display); letter-spacing: .14em; text-transform: uppercase; box-shadow: 0 0 18px rgba(255,110,40,.6); }
   body.on-fire .fire-badge { display: flex; }
   .tr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
   .tr-card { display: grid; gap: 5px; justify-items: start; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,.035); color: var(--text); font: inherit; text-align: left; cursor: pointer; }

@@ -184,7 +184,7 @@ export class GameController {
     const s = recordAttempt(key, res.success);
     this.hud.showDrillBar(d, s);
     this.hud.toast(res.success ? `Success · ${s.made}/${s.attempts}` : `${res.reason} · ${s.made}/${s.attempts}`, 2400);
-    this.hud.setHint('Press Reset (R) to set the drill up again');
+    this.hud.setHint('Press Reset (R) to set the drill up again', 4000);
   }
 
   saveCurrentSetup(name) {
@@ -371,7 +371,7 @@ export class GameController {
     if (!best) return false;
     this.rules.calledPocket = best.id;
     this.pocketMarker && this.pocketMarker(best);
-    this.hud.setHint('8-ball called — shoot when ready');
+    this.hud.setHint('8-ball called — shoot when ready', 3000);
     return true;
   }
 
@@ -780,7 +780,7 @@ export class GameController {
       if (this.net && this.netRemoteShot) {
         // the friend's phone judges its own shot; wait for its result
         if (this.net.pendingResult) this.applyRemoteResult(this.net.pendingResult);
-        else this.hud.setHint('Syncing…');
+        else this.hud.setHint('Syncing…', 0);
         return;
       }
       this.judgeShot();
@@ -883,7 +883,7 @@ export class GameController {
         eightBreakScratch: '8-ball on the break with a scratch',
       };
       if (this.net && d.chooser !== this.net.seat) {
-        this.hud.setHint(`${r.players[d.chooser].name} is deciding…`);
+        this.hud.setHint(`${r.players[d.chooser].name} is deciding…`, 0);
         this.hud.toast(`${titles[d.kind]} — ${r.players[d.chooser].name} decides`, 2600);
         return;
       }
@@ -952,7 +952,7 @@ export class GameController {
     const onTable = this.objectBallsOnTable();
     this.hud.updateScoreboard(r, onTable);
     const player = r.player;
-    if (r.needsCall(onTable)) this.hud.setHint(`${player.name} is on the 8 — tap a pocket to call it`);
+    if (r.needsCall(onTable)) this.hud.setHint(`${player.name} is on the 8 — tap a pocket to call it`, 0);
     // aim the new shooter at the centre of the table from wherever the cue ball is
     const cb = this.cueBall;
     if (!out.continueTurn) this.heading = Math.atan2(-cb.y, (cb.x < 0 ? this.geom.footSpot[0] : -this.geom.footSpot[0]) - cb.x);
@@ -969,7 +969,7 @@ export class GameController {
       const who = this.net && !this.remoteTurn ? 'You' : player.name;
       this.hud.toast(out.foul ? `Foul — ${out.reasons[0]}` : out.continueTurn && !out.first ? `${who} ${who === 'You' ? 'continue' : 'continues'}` : this.net && !this.remoteTurn ? 'Your turn' : `${player.name} to shoot`);
     }
-    if (this.net && this.remoteTurn) this.hud.setHint(`${player.name} is aiming…`);
+    if (this.net && this.remoteTurn) this.hud.setHint(`${player.name} is aiming…`, 0);
     if (this.aiTurn) this.startAiTurn();
   }
 
@@ -1023,7 +1023,7 @@ export class GameController {
   judgeDaily(res) {
     if (this.daily.practice) {
       this.hud.toast(res.success ? 'Success' : res.reason, 2000);
-      this.hud.setHint('Press Reset (R) to try again');
+      this.hud.setHint('Press Reset (R) to try again', 4000);
       return;
     }
     const out = recordDailyTry(res.success, this.daily.key);
@@ -1076,7 +1076,7 @@ export class GameController {
     this.trick = { index, level, runTries: 0, layout: level.layout(this.geom) };
     this.loadLayout(this.trick.layout.cue, this.trick.layout.balls);
     this.showTrickBar();
-    this.hud.setHint(level.desc);
+    this.hud.setHint('');
     return true;
   }
 
@@ -1084,15 +1084,17 @@ export class GameController {
     const t = this.trick;
     const st = trickState(t.level.id);
     const now = trickStars(t.runTries + 1);
-    const best = st.stars ? ` · best ${'★'.repeat(st.stars)}` : '';
     const next = t.index + 1 < TRICKS.length && trickOpen(t.index + 1);
-    this.hud.setArcadeBar(`Trick ${t.index + 1} · ${t.level.name}`, `Try ${t.runTries + 1} · make it now for ${'★'.repeat(now)}${best}`, next);
+    // the goal lives in the bar (always there, never over the table); the
+    // stars say what making it now is worth; tries show once there are some
+    const tries = t.runTries ? `Try ${t.runTries + 1} · ` : st.stars ? `Best ${'★'.repeat(st.stars)} · ` : '';
+    this.hud.setArcadeBar(`Trick ${t.index + 1} · ${t.level.name} · ${'★'.repeat(now)}`, `${tries}${t.level.desc}`, next);
   }
 
   resetTrick() {
     if (!this.trick || this.phase === 'stroke' || this.phase === 'rolling') return;
     this.loadLayout(this.trick.layout.cue, this.trick.layout.balls);
-    this.hud.setHint(this.trick.level.desc);
+    this.hud.setHint('');
     this.showTrickBar();
   }
 
@@ -1326,7 +1328,7 @@ export class GameController {
     const token = ++this.aiToken;
     const r = this.rules;
     this.setTool(null);
-    this.hud.setHint(`${r.player.name} is thinking…`);
+    this.hud.setHint(`${r.player.name} is thinking…`, 0);
     const state = {
       snap: this.world.snapshot(),
       params: { ...this.world.params },
@@ -1462,7 +1464,7 @@ export class GameController {
     this.phase = 'replay';
     if (!this.rig.orbit) this.rig.enterOrbit(REPLAY_SPIN);
     this.hud.setPressed('btn-replay', true);
-    this.hud.setHint('Replay · half speed · tap replay again or Esc to stop');
+    this.hud.setHint('Replay · half speed · tap replay again or Esc to stop', 0);
   }
 
   updateReplay(dt) {
@@ -1515,10 +1517,12 @@ export class GameController {
 
   /** Show the replay button only when a replay can start (or is running). */
   updateReplayButton() {
-    const show = this.phase === 'replay' || this.canReplay();
-    if (show !== this._replayBtn) {
-      this._replayBtn = show;
-      this.hud.showReplayButton(show);
+    const replaying = this.phase === 'replay';
+    const show = replaying || this.canReplay();
+    const key = `${show}|${replaying}`;
+    if (key !== this._replayBtn) {
+      this._replayBtn = key;
+      this.hud.showReplayButton(show, replaying);
     }
   }
 
